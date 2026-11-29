@@ -17,6 +17,11 @@
     - 上位40場面（1.5秒以内の山をまとめる）のうち、本当に空中だった割合
     - 空中の場面（印の連なり）のうち、上位N場面に拾えた割合
 
+別の撮影日を足すとき（--extra-day <別の撮影日フォルダ>、何度でも指定可）：
+  各撮影日の eval/trick_all_cache.pkl と eval/air_labels.txt をまとめて評価する。
+  「日付で分割」は撮影日ごとに、その日以外で学習してその日を採点する。
+  出力は trick_learn_all.txt・trick_learn_top_all.csv（1日分の結果を上書きしない）。
+
 出力：<day>/eval/trick_learn.txt（成績）、trick_learn_top.csv（5分割での上位場面）
 
 使い方：
@@ -106,12 +111,18 @@ def main() -> int:
     ap.add_argument("day_dir", type=Path)
     ap.add_argument("--labels", type=Path, help="印の一覧のファイル（既定は <day>/eval/air_labels.txt）")
     ap.add_argument("--out-dir", type=Path, help="成績の保存先（既定は <day>/eval）")
+    ap.add_argument("--extra-day", type=Path, action="append", default=[],
+                    help="一緒に評価する別の撮影日フォルダ（その eval/ の特徴と air_labels.txt を使う）")
     args = ap.parse_args()
     ev = args.day_dir / "eval"
     out = args.out_dir or ev
 
     labels = load_labels(args.labels or ev / "air_labels.txt")
     cache = pickle.loads((ev / "trick_all_cache.pkl").read_bytes())
+    for d in args.extra_day:
+        labels.update(load_labels(d / "eval" / "air_labels.txt"))
+        cache.update(pickle.loads((d / "eval" / "trick_all_cache.pkl").read_bytes()))
+    suffix = "_all" if args.extra_day else ""
     tx = text_embeds(TRICK + OTHER_V2)
 
     clips = []
@@ -172,8 +183,8 @@ def main() -> int:
         evaluate("印で学習（5分割）   ", sub, "cv", lines, 20)
         evaluate("印で学習（日付で分割）", sub, "day_cv", lines, 20)
 
-    (out / "trick_learn.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    with (out / "trick_learn_top.csv").open("w", encoding="utf-8-sig", newline="") as f:
+    (out / f"trick_learn{suffix}.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with (out / f"trick_learn_top{suffix}.csv").open("w", encoding="utf-8-sig", newline="") as f:
         w = csv.writer(f)
         w.writerow(["rank", "clip", "t", "score", "label"])
         for k, (sc, c, j) in enumerate(top, 1):
