@@ -17,6 +17,9 @@ trick_zeroshot.py の確認で「オーナーが使った区間の中」では�
 
 使い方：
   .venv/Scripts/python.exe -I owner_eval/trick_topk.py dataset/owner/2026-10-07_10 --top 40
+  元動画を別の場所から読む（コピーしない）とき：
+  .venv/Scripts/python.exe -I owner_eval/trick_topk.py dataset/owner/2026-07-04 --raw-dir C:/Users/.../Downloads/20260704
+  照合結果（<day>/match/segments_reviewed.csv）がない撮影日では、オーナーの印は空欄になる。
 """
 from __future__ import annotations
 
@@ -69,7 +72,10 @@ def decode(path: Path) -> list[np.ndarray]:
 
 def load_owner_labels(day_dir: Path) -> dict[str, list[tuple[float, float, str]]]:
     labels: dict[str, list[tuple[float, float, str]]] = {}
-    with (day_dir / "match" / "segments_reviewed.csv").open(encoding="utf-8-sig") as f:
+    path = day_dir / "match" / "segments_reviewed.csv"
+    if not path.exists():  # 完成動画がない撮影日
+        return labels
+    with path.open(encoding="utf-8-sig") as f:
         for r in csv.DictReader(f):
             if r.get("scene") and r.get("review") != "違う":
                 labels.setdefault(r["clip"], []).append((float(r["raw_start"]), float(r["raw_end"]), r["scene"]))
@@ -80,10 +86,12 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("day_dir", type=Path)
     ap.add_argument("--top", type=int, default=40)
+    ap.add_argument("--raw-dir", type=Path, help="元動画のフォルダ（既定は <day>/raw）。読むだけで変更しない")
     args = ap.parse_args()
 
-    raw_dir = args.day_dir / "raw"
+    raw_dir = args.raw_dir or args.day_dir / "raw"
     out_dir = args.day_dir / "eval"
+    out_dir.mkdir(parents=True, exist_ok=True)
     videos = sorted(p for p in raw_dir.iterdir() if p.suffix.lower() in {".mp4", ".mov", ".m4v"})
     cache_path = out_dir / "trick_all_cache.pkl"
     cache = pickle.loads(cache_path.read_bytes()) if cache_path.exists() else {}

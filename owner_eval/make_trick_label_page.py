@@ -18,6 +18,7 @@
 
 使い方：
   .venv/Scripts/python.exe -I owner_eval/make_trick_label_page.py dataset/owner/2026-10-07_10 [--kind person]
+  元動画を別の場所から読む（コピーしない）とき：--raw-dir <元動画のフォルダ>
 """
 from __future__ import annotations
 
@@ -116,7 +117,7 @@ document.querySelectorAll('.f').forEach(function(el){{cls(el);el.addEventListene
     var a=fs.indexOf(last),b=fs.indexOf(el);if(a>b){{var t=a;a=b;b=t;}}for(var i=a;i<=b;i++)setv(fs[i],v);}}
   else{{v=((ST[el.dataset.id]||0)+1)%(N+1);setv(el,v);}}
   last=el;try{{localStorage.setItem(KEY,JSON.stringify(ST));}}catch(e){{}}count();}});}});
-function count(){{var c=new Array(N+1).fill(0);Object.keys(ST).forEach(function(k){{c[ST[k]]++;}});document.getElementById('st').textContent=NAMES.map(function(n,i){{return n+' '+c[i+1]+'コマ';}}).join('・');}}
+function count(){{var c=new Array(N+1).fill(0);document.querySelectorAll('.f').forEach(function(el){{var v=ST[el.dataset.id];if(v)c[v]++;}});document.getElementById('st').textContent=NAMES.map(function(n,i){{return n+' '+c[i+1]+'コマ';}}).join('・');}}
 function runs(list){{var out=[],s=null,p=null;list.forEach(function(t){{if(s===null){{s=t;p=t;}}else if(Math.abs(t-p-0.5)<1e-6){{p=t;}}else{{out.push(s===p?s.toFixed(1):s.toFixed(1)+'-'+p.toFixed(1));s=t;p=t;}}}});if(s!==null)out.push(s===p?s.toFixed(1):s.toFixed(1)+'-'+p.toFixed(1));return out.join(',');}}
 function gen(){{var by={{}};document.querySelectorAll('.f').forEach(function(el){{var v=ST[el.dataset.id];if(!v)return;var c=el.dataset.clip;by[c]=by[c]||NAMES.map(function(){{return [];}});by[c][v-1].push(parseFloat(el.dataset.t));}});
   var lines=[HEADER];Object.keys(by).sort().forEach(function(c){{var s=c+': '+(by[c][0].length?runs(by[c][0]):'-');for(var i=1;i<N;i++)if(by[c][i].length)s+=' / '+NAMES[i]+' '+runs(by[c][i]);lines.push(s);}});
@@ -130,12 +131,13 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("day_dir", type=Path)
     ap.add_argument("--kind", choices=sorted(KINDS), default="air")
+    ap.add_argument("--raw-dir", type=Path, help="元動画のフォルダ（既定は <day>/raw）。読むだけで変更しない")
     args = ap.parse_args()
     kind = KINDS[args.kind]
 
     out_dir = args.day_dir / "eval" / "label_page"
     out_dir.mkdir(parents=True, exist_ok=True)
-    videos = sorted(p for p in (args.day_dir / "raw").iterdir() if p.suffix.lower() in {".mp4", ".mov", ".m4v"})
+    videos = sorted(p for p in (args.raw_dir or args.day_dir / "raw").iterdir() if p.suffix.lower() in {".mp4", ".mov", ".m4v"})
     owner = load_owner(args.day_dir, kind["scene"])
 
     sections, nav, total = [], [], 0

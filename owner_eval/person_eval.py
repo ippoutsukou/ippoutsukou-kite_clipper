@@ -10,6 +10,12 @@ CLIP の画像特徴は trick_topk.py が作った <day>/eval/trick_all_cache.pk
   「人物」（人物＋笑顔）と「笑顔」のそれぞれを正解にして、言葉で指定・印で学習（動画単位の5分割／日付で分割）を
   同じ物差しで比べる（AUC、上位40場面のうち正解の数、正解の場面のうち拾えた数）。
 
+別の撮影日を足すとき（--extra-day <別の撮影日フォルダ>、何度でも指定可）：
+  各撮影日の eval/trick_all_cache.pkl と eval/person_labels.txt をまとめて評価する。
+  「日付で分割」は撮影日ごとに、その日以外で学習してその日を採点する。撮影日ごとの成績も出す。
+  出力は person_eval_all.txt・person_top_all.csv（1日分の結果を上書きしない）。
+  照合結果（match/segments_reviewed.csv）がない撮影日では、オーナーの③との比較は空になる。
+
 出力：<day>/eval/person_eval.txt、person_top.csv
 
 使い方：
@@ -79,19 +85,34 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("day_dir", type=Path)
     ap.add_argument("--labels", type=Path, help="印の一覧（既定は <day>/eval/person_labels.txt）")
+    ap.add_argument("--extra-day", type=Path, action="append", default=[],
+                    help="一緒に評価する別の撮影日フォルダ（その eval/ の特徴と印を使う）")
     args = ap.parse_args()
     ev = args.day_dir / "eval"
     lab_path = args.labels or ev / "person_labels.txt"
     labels = load_labels(lab_path) if lab_path.exists() else None
+    for d in args.extra_day:
+        p_extra = d / "eval" / "person_labels.txt"
+        if labels is not None and p_extra.exists():
+            labels.update(load_labels(p_extra))
+        elif labels is not None:
+            print(f"注意：印がないので印での評価は行いません（{p_extra}）", file=sys.stderr)
+            labels = None
 
     cache = pickle.loads((ev / "trick_all_cache.pkl").read_bytes())
+    for d in args.extra_day:
+        cache.update(pickle.loads((d / "eval" / "trick_all_cache.pkl").read_bytes()))
     prompts = PERSON + OTHER
     tx = text_embeds(prompts)
     owner: dict[str, list[tuple[float, float]]] = {}
-    with (args.day_dir / "match" / "segments_reviewed.csv").open(encoding="utf-8-sig") as f:
-        for r in csv.DictReader(f):
-            if r.get("scene") == "3" and r.get("review") != "違う":
-                owner.setdefault(r["clip"], []).append((float(r["raw_start"]), float(r["raw_end"])))
+    for d in [args.day_dir, *args.extra_day]:
+        seg = d / "match" / "segments_reviewed.csv"
+        if not seg.exists():  # 完成動画がない撮影日
+            continue
+        with seg.open(encoding="utf-8-sig") as f:
+            for r in csv.DictReader(f):
+                if r.get("scene") == "3" and r.get("review") != "違う":
+                    owner.setdefault(r["clip"], []).append((float(r["raw_start"]), float(r["raw_end"])))
 
     clips = []
     for e in sorted(cache.values(), key=lambda e: e["name"]):
@@ -177,9 +198,18 @@ def main() -> int:
             evaluate("言葉で指定          ", clips, "zs", lines, what=what)
             evaluate("印で学習（5分割）   ", clips, "cv", lines, what=what)
             evaluate("印で学習（日付で分割）", clips, "day_cv", lines, what=what)
+            if args.extra_day:
+                for day in sorted({c["day"] for c in clips}):
+                    sub = [c for c in clips if c["day"] == day]
+                    if sum(len(c["events"]) for c in sub) == 0:
+                        lines.append(f"  {day}だけ: {what}の場面なし")
+                        continue
+                    evaluate(f"  {day}だけ（言葉で指定）", sub, "zs", lines, what=what)
+                    evaluate(f"  {day}だけ（その日以外で学習）", sub, "day_cv", lines, what=what)
 
-    (ev / "person_eval.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    with (ev / "person_top.csv").open("w", encoding="utf-8-sig", newline="") as f:
+    suffix = "_all" if args.extra_day else ""
+    (ev / f"person_eval{suffix}.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with (ev / f"person_top{suffix}.csv").open("w", encoding="utf-8-sig", newline="") as f:
         w = csv.writer(f)
         w.writerow(["rank", "clip", "t", "score", "owner"])
         for k, (sc, c, j) in enumerate(top, 1):
