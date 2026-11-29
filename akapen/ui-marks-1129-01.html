@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- akapen-format: v3 -->
+<!--
+  akapen sheet template (標準モード) — シートの規約 v3 のシート + 赤ピン (視覚訂正) + 回答フォーム、HTML 1 枚で自己完結。
+  使い方: ./akapen/<topic>-01.html としてコピーし、TODO を埋める。
+  - 上半分 (#akSheet) = シート。骨格は固定: 結論 → 全体図 SVG (赤①②③) → 短い説明 (現物スクショ/モック) → 対比表 → 問いカード → 畳み付録
+  - 下半分 (#akForm) = 回答フォーム。問いカード (.qcard、判断材料) と回答ブロック (.q、答える場所) は別部品
+  - .q の radio name は q1, q2, … で script の QUESTIONS と同期する (ズレた問いは無言で「お任せ」扱いになる)
+  - DRAFT_KEY / DOC はシートごとに一意な固定文字列 (crypto.randomUUID は使わない — file:// 以外で undefined)
+  - 相対 URL 禁止 (画像は https 絶対 URL か data URI)。外部 JS ライブラリ禁止。Google Fonts は絶対 URL なので合法
+  - 色は 7 トークンのみ。赤 = 提案・訂正・論点の専任 / 青 = 導線 (リンク・ボタン・summary) の専任 / 残りは無彩色
+  - 回答は [貼り付ける文章を作る] → クリップボード + textarea。人が Claude Code のターミナルに貼る (形は references/reply-format.md)
+  - 回答フォームの選択肢にも絵 (.thumb) を付ける。人はシートを読んでからフォームで答える — フォームで絵が消えると想像で補わせることになる
+-->
+<!-- akapin:start -->
+<!--
+  - 赤ピン: 「✎ 視覚訂正モード」を ON にすると #akSheet 上のクリックでピン (赤①②③…) を打てる。座標は #akSheet 左上原点の %。
+    agent が先打ちする図中の ①②③ (注記) と、人のピン 赤①②③ は別物 — 混同しない
+-->
+<!-- akapin:end -->
+<!-- akrelay:start -->
+<!--
+  - akapen-serve.py 経由 (http://127.0.0.1) で開かれた時はボタンが [送信] になり、同じテキストを POST /akapen-answer で中継へ送る (貼り戻し不要)。file:// では従来経路
+-->
+<!-- akrelay:end -->
+<title>①③の印と確認画面の案 — 赤ペン</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#212529;--muted:#64707C;--line:#DEE2E6;--paper:#FFFFFF;--paper-dim:#F6F8FA;--accent:#2563EB;--red:#DC2626}
+*{box-sizing:border-box}
+body{background:var(--paper);color:var(--ink);font-family:'IBM Plex Sans JP','Hiragino Kaku Gothic ProN','Hiragino Sans',-apple-system,sans-serif;font-size:14.5px;line-height:1.9;margin:0;border-top:3px solid var(--red);padding:0 16px 40px}
+main{max-width:760px;margin:0 auto}
+.kicker{font-family:'IBM Plex Mono',Menlo,monospace;font-size:12.5px;letter-spacing:.08em;color:var(--red);font-weight:600}
+h1{font-size:25px;line-height:1.45;margin:8px 0 12px}
+h2{font-size:19px;line-height:1.45;margin:30px 0 8px;padding-bottom:4px;border-bottom:1px solid var(--line)}
+h3{font-size:15px;line-height:1.5;margin:0 0 8px}
+p{margin:8px 0}
+a{color:var(--accent)}
+.concl{border:1px solid var(--line);border-left:3px solid var(--red);border-radius:10px;padding:14px 18px}
+.red{color:var(--red)}
+.m{color:var(--muted);font-size:12.5px;line-height:1.7}
+.mono{font-family:'IBM Plex Mono',Menlo,monospace;font-size:13.5px}
+.gl{font-size:12.5px;color:var(--muted);line-height:1.75;border-left:2px solid var(--line);padding-left:10px;margin:8px 0}
+.btn{display:inline-block;border:1px solid var(--accent);color:var(--accent);background:var(--paper);border-radius:8px;padding:4px 14px;font-size:13px;text-decoration:none;cursor:pointer;font-family:inherit;line-height:1.7}
+.btn:hover{background:var(--paper-dim)}
+figure{margin:14px 0 6px}
+figcaption{font-size:12.5px;color:var(--muted);line-height:1.6;padding-top:4px}
+svg{max-width:100%;height:auto;display:block}
+table{border-collapse:collapse;width:100%;font-size:13.5px;line-height:1.6;margin:8px 0}
+th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+th{font-size:11.5px;letter-spacing:.06em;color:var(--muted);font-weight:500;white-space:nowrap;border-bottom:1.5px solid var(--ink)}
+td.n{font-family:'IBM Plex Mono',Menlo,monospace;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+details{border:1px solid var(--line);border-radius:10px;padding:10px 16px;margin:10px 0}
+summary{cursor:pointer;color:var(--accent);font-weight:500;font-size:13.5px}
+/* 問いカード (自己完結 — シート側の判断材料。答える場所は下の .q) */
+.qcard{border:1px solid var(--line);border-left:3px solid var(--red);border-radius:10px;padding:12px 16px;margin:12px 0}
+.qcard .qt{font-weight:700;margin:0 0 6px}
+.qcard ul{margin:4px 0;padding-left:1.3em}.qcard li{margin:4px 0}
+.rec{font-family:'IBM Plex Mono',Menlo,monospace;font-size:11px;color:var(--red);border:1px solid var(--red);border-radius:4px;padding:0 5px;margin-left:4px;white-space:nowrap}
+/* overlay 注記 (赤を画像の上に乗せる部品 — 座標は画像に対する %) */
+.shotwrap{position:relative;line-height:0;margin:8px 0 4px}
+.shotwrap img{width:100%;border:1px solid var(--line);border-radius:8px;display:block}
+.shotwrap .mark{position:absolute;transform:translate(-50%,-50%);width:26px;height:26px;border:2.5px solid var(--red);border-radius:50%;background:rgba(255,255,255,.78);color:var(--red);font:600 13px/21px 'IBM Plex Mono',Menlo,monospace;text-align:center}
+.shotwrap .lbl{position:absolute;transform:translateX(-50%);background:var(--red);color:#fff;font:700 11px/1.5 sans-serif;padding:2px 8px;border-radius:4px;white-space:nowrap}
+/* A/B 対比 (choice の対立軸を並べる部品) */
+.ab{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.ab figure{margin:0}.ab figcaption{font-size:12.5px;color:var(--muted);line-height:1.6;padding-top:4px}
+@media (max-width:640px){.ab{grid-template-columns:1fr}}
+del{color:var(--muted)}
+footer{margin-top:28px;border-top:1px solid var(--line);padding-top:10px}
+
+/* akapin:start */
+/* ---- ヘッダバー (視覚訂正トグル) ---- */
+.akbar{position:sticky;top:0;z-index:20;background:var(--paper);display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0 8px;border-bottom:1px solid var(--line);margin-bottom:6px}
+.akbar .hint{font-size:12.5px;color:var(--muted);line-height:1.5}
+#pinToggle{border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:8px;padding:4px 12px;font-size:13px;font-family:inherit;cursor:pointer;white-space:nowrap;line-height:1.7}
+#pinToggle.on{border-color:var(--red);color:var(--red);background:rgba(220,38,38,.06)}
+
+/* ---- シート (赤ピンの座標系の原点) ---- */
+#akSheet.pinmode{cursor:crosshair;outline:2px dashed var(--red);outline-offset:6px}
+#akSheet.pinmode a,#akSheet.pinmode summary,#akSheet.pinmode button{cursor:crosshair}
+.akpin{position:absolute;transform:translate(-50%,-50%);width:24px;height:24px;border-radius:50%;background:var(--red);color:#fff;font:600 13px/24px 'IBM Plex Mono',Menlo,monospace;text-align:center;box-shadow:0 0 0 2px var(--paper),0 1px 4px rgba(0,0,0,.25);pointer-events:none;z-index:10;user-select:none}
+#akSheet.pinmode .akpin{pointer-events:auto;cursor:pointer}
+.akpin.active{box-shadow:0 0 0 2px var(--paper),0 0 0 4px var(--red)}
+.akpop{position:absolute;z-index:15;width:280px;max-width:90vw;background:var(--paper);border:1px solid var(--red);border-radius:10px;padding:10px 12px;box-shadow:0 4px 16px rgba(0,0,0,.14);cursor:auto;line-height:1.6}
+.akpop .t{font-size:12.5px;color:var(--red);font-weight:600;margin-bottom:4px;font-family:'IBM Plex Mono',Menlo,monospace}
+.akpop textarea{min-height:64px;margin-top:0}
+.akpop .row{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}
+.akpop button{font-family:inherit;font-size:12.5px;border-radius:6px;padding:3px 12px;cursor:pointer;line-height:1.7}
+.akpop .save{border:1px solid var(--red);background:var(--red);color:#fff}
+.akpop .del{border:1px solid var(--line);background:var(--paper);color:var(--muted)}
+/* akapin:end */
+
+/* ---- シート ---- */
+#akSheet{position:relative;padding-top:8px}
+
+/* ---- 回答フォーム ---- */
+#akForm{margin-top:36px}
+.q{border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:12px 0;background:var(--paper)}
+.q label{display:block;border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:6px 0;cursor:pointer;line-height:1.7}
+.q label:has(input:checked){border-color:var(--red);background:rgba(220,38,38,.06)}
+.q input[type=radio]{margin:0 8px 0 0;accent-color:#DC2626;vertical-align:-1px}
+.q .opt-d{color:var(--muted);font-size:12.5px;margin:2px 0 0 22px;line-height:1.6}
+/* 選択肢の絵 (.thumb) — 見た目が違う選択肢には、シート本文の .ab / SVG と同じ絵をここにも置く。無彩色枝、選択中はラベルと同じ淡赤 */
+.q label .thumb{display:flex;flex-direction:column;justify-content:center;min-height:120px;margin:8px 0 2px 22px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper-dim)}
+.q label .thumb svg{width:100%;height:150px;max-width:100%}
+.q label .thumb img{display:block;max-width:100%;max-height:160px;margin:0 auto}
+.q label .thumb figcaption{font-size:12px;color:var(--muted);line-height:1.5;padding-top:4px}
+.q label:has(input:checked) .thumb{border-color:var(--red);background:rgba(220,38,38,.04)}
+textarea{width:100%;min-height:54px;margin-top:8px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);font-family:inherit;font-size:13.5px;line-height:1.7;resize:vertical}
+textarea:focus{outline:none;border-color:var(--red)}
+.redpen textarea{min-height:110px}
+.clearsel{display:inline-block;margin-top:8px;color:var(--muted);font-size:12px;cursor:pointer;text-decoration:underline}
+/* akapin:start */
+#pinList{list-style:none;margin:0;padding:0}
+#pinList li{display:flex;gap:10px;align-items:flex-start;border-bottom:1px solid var(--line);padding:6px 0;font-size:13.5px}
+#pinList li:last-child{border-bottom:0}
+#pinList .no{color:var(--red);font-family:'IBM Plex Mono',Menlo,monospace;font-weight:600;white-space:nowrap}
+#pinList .xy{color:var(--muted);font-family:'IBM Plex Mono',Menlo,monospace;font-size:12px;white-space:nowrap}
+#pinList .txt{flex:1;white-space:pre-wrap;word-break:break-word}
+#pinList .ops{white-space:nowrap}
+#pinList .ops a{font-size:12px;color:var(--accent);cursor:pointer;margin-left:8px;text-decoration:underline}
+#pinEmpty{color:var(--muted);font-size:12.5px;margin:0}
+/* akapin:end */
+.sendbar{position:sticky;bottom:0;background:linear-gradient(rgba(255,255,255,0),var(--paper) 30%);padding:20px 0 12px;text-align:center}
+#genBtn{background:var(--accent);color:#fff;border:0;border-radius:10px;padding:11px 32px;font-size:15px;font-weight:700;cursor:pointer;font-family:inherit}
+#genBtn:hover{filter:brightness(.95)}
+.status{margin-top:8px;font-size:12.5px;color:var(--muted);min-height:18px}
+.status.ok{color:var(--ink)}.status.err{color:var(--muted)}
+#out{display:none;font-family:'IBM Plex Mono',Menlo,monospace;font-size:12.5px;min-height:170px;margin-top:10px;text-align:left}
+@media print{.akbar,#akForm{display:none}summary{color:var(--ink)}details{border:none;padding:0}details[open] summary{display:none}}
+</style></head>
+<body><main>
+
+<!-- akapin:start -->
+<div class="akbar">
+  <div class="hint">回答はこのシートの下のフォームへ。シートの上に直接訂正を書きたいときは右のボタンを ON にしてクリック。</div>
+  <button id="pinToggle" type="button" onclick="togglePinMode()" aria-pressed="false">✎ 視覚訂正モード: OFF</button>
+</div>
+<!-- akapin:end -->
+
+<!-- ================= シート (提案領域 = 赤ピンの座標系の原点) ================= -->
+<section id="akSheet">
+
+<div class="kicker">✎ AKAPEN — 2026-11-29</div>
+<h1>AIは区間を消さずに①③の印を付ける。まとめる前は「区間の一覧」で、まとめた後は「目次」で確かめて直す</h1>
+<div class="concl"><b>結論:</b> 次の版では、AIは今までどおり区間を入れ、そのうえで<span class="red">①トリック・③人物・笑顔の印を付けるだけ</span>にします（区間は消しません）。動画の本数が多くても確かめやすいように、全動画の区間を1画面に並べる<b>「区間の一覧」</b>を新しく作ります。ここでチェックを外した区間は、1本にまとめるときに入りません。まとめた後も、<b>目次</b>から元の区間に戻って直し、まとめ直せるようにします。「まとめる前に調整したい」と「まとめてから見て確かめたい」の両方に対応する案です。</div>
+<div class="gl"><b>このシートで使う言葉</b>:<br>
+区間 — 動画の中の「ここからここまで」。保存・まとめるときに切り出す単位<br>
+印 — AIが区間に付ける目印。①トリック（赤）・③人物・笑顔（青）・印なし（灰）<br>
+区間の一覧 — 新しく作る画面。全部の動画の区間を、サムネ付きで1画面に並べる<br>
+目次 — 1本にまとめた動画の「何秒目がどの動画のどの区間か」の一覧<br>
+編集画面 — 今のアプリで、動画を1本開いて範囲を直す画面</div>
+
+<figure>
+<svg viewBox="0 0 720 330" role="img" aria-label="区間の一覧・編集画面・目次の3画面と、行き来の流れ">
+  <style>
+    .bt{font:600 12.5px 'IBM Plex Sans JP',sans-serif;fill:#212529}
+    .bl{font:400 11px 'IBM Plex Sans JP',sans-serif;fill:#64707C}
+    .bk{font:500 11.5px 'IBM Plex Sans JP',sans-serif;fill:#212529}
+    .rd{font:600 11px 'IBM Plex Sans JP',sans-serif;fill:#DC2626}
+    .num{font:600 12px 'IBM Plex Mono',monospace;fill:#DC2626}
+    .box{fill:#F6F8FA;stroke:#DEE2E6;stroke-width:1}
+    .boxr{fill:#FFF5F5;stroke:#DC2626;stroke-width:1.4}
+  </style>
+  <defs><marker id="ar1" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8z" fill="#64707C"/></marker></defs>
+  <text x="10" y="18" class="bt">動画を追加 → AIが区間と印を入れる → 区間の一覧で選ぶ → 1本にまとめる → 目次で確かめる</text>
+
+  <rect x="10" y="36" width="300" height="190" rx="8" class="boxr"/>
+  <text x="22" y="58" class="rd">A. 区間の一覧（新しい画面）</text>
+  <text x="22" y="76" class="bl">54本・区間61個・チェック分 3分05秒</text>
+  <rect x="22" y="84" width="60" height="16" rx="8" fill="#EEF2FF" stroke="#1266FF"/><text x="30" y="96" class="bl">すべて</text>
+  <rect x="88" y="84" width="54" height="16" rx="8" fill="#fff" stroke="#DEE2E6"/><text x="96" y="96" class="bl">①だけ</text>
+  <rect x="148" y="84" width="54" height="16" rx="8" fill="#fff" stroke="#DEE2E6"/><text x="156" y="96" class="bl">③だけ</text>
+  <rect x="208" y="84" width="60" height="16" rx="8" fill="#fff" stroke="#DEE2E6"/><text x="216" y="96" class="bl">印なし</text>
+  <rect x="22" y="110" width="12" height="12" fill="#212529"/><rect x="40" y="108" width="40" height="18" fill="#C9D1D9"/><rect x="88" y="110" width="22" height="14" fill="#DC2626"/><text x="116" y="121" class="bl">動画3 区間2　6.5秒</text>
+  <rect x="22" y="136" width="12" height="12" fill="#212529"/><rect x="40" y="134" width="40" height="18" fill="#C9D1D9"/><rect x="88" y="136" width="22" height="14" fill="#1266FF"/><text x="116" y="147" class="bl">動画5 区間1　4.0秒</text>
+  <rect x="22" y="162" width="12" height="12" fill="#fff" stroke="#64707C"/><rect x="40" y="160" width="40" height="18" fill="#C9D1D9"/><rect x="88" y="162" width="22" height="14" fill="#9AA4AE"/><text x="116" y="173" class="bl">動画6 区間1　14.0秒（走行）</text>
+  <rect x="160" y="194" width="140" height="22" rx="5" fill="#212529"/><text x="170" y="209" style="font:500 11px 'IBM Plex Sans JP',sans-serif;fill:#fff">チェック分をまとめる</text>
+  <circle cx="310" cy="36" r="11" fill="#fff" stroke="#DC2626" stroke-width="2"/><text x="306" y="40" class="num">1</text>
+  <circle cx="22" cy="168" r="11" fill="none" stroke="#DC2626" stroke-width="2"/>
+  <circle cx="10" cy="168" r="11" fill="#fff" stroke="#DC2626" stroke-width="2"/><text x="6" y="172" class="num">2</text>
+
+  <rect x="400" y="36" width="310" height="110" rx="8" class="box"/>
+  <text x="412" y="58" class="bk">B. 編集画面（今の画面に色を付ける）</text>
+  <rect x="412" y="68" width="286" height="30" fill="#C9D1D9"/>
+  <rect x="412" y="104" width="286" height="12" fill="#F6F8FA" stroke="#DEE2E6"/>
+  <rect x="440" y="104" width="60" height="12" fill="#9AA4AE"/><rect x="560" y="104" width="50" height="12" fill="#DC2626"/>
+  <text x="412" y="136" class="bl">区間チップにも ① ③ の色。範囲はここで直す</text>
+  <line x1="310" y1="117" x2="398" y2="92" stroke="#64707C" marker-end="url(#ar1)"/>
+  <text x="318" y="96" class="bl">行をクリック</text>
+  <line x1="398" y1="112" x2="312" y2="140" stroke="#64707C" marker-end="url(#ar1)"/>
+  <text x="330" y="138" class="bl">戻る</text>
+
+  <rect x="400" y="176" width="310" height="140" rx="8" class="boxr"/>
+  <text x="412" y="198" class="rd">C. まとめた後の目次（新しい画面）</text>
+  <text x="412" y="218" class="bl">kite_merged_20261130.mp4・3分05秒</text>
+  <text x="412" y="240" class="bl">0:00　① 動画3 区間2</text><rect x="600" y="228" width="98" height="18" rx="4" fill="#fff" stroke="#9AA4AE"/><text x="608" y="241" class="bl">この区間を直す</text>
+  <text x="412" y="264" class="bl">0:06　③ 動画5 区間1</text><rect x="600" y="252" width="98" height="18" rx="4" fill="#fff" stroke="#9AA4AE"/><text x="608" y="265" class="bl">この区間を直す</text>
+  <text x="412" y="296" class="bl">直したら A からまとめ直す（前のファイルは残す）</text>
+  <circle cx="710" cy="176" r="11" fill="#fff" stroke="#DC2626" stroke-width="2"/><text x="706" y="180" class="num">3</text>
+  <path d="M230,226 L230,250 L398,250" fill="none" stroke="#64707C" marker-end="url(#ar1)"/>
+  <text x="240" y="244" class="bl">まとめる</text>
+  <path d="M556,228 L556,160 L556,148" fill="none" stroke="#64707C" stroke-dasharray="4 3" marker-end="url(#ar1)"/>
+  <text x="562" y="166" class="bl">この区間を直す → B</text>
+</svg>
+<figcaption>図 1 — 3つの画面と行き来の流れ。赤い枠が新しく作る画面、灰色の枠は今の編集画面に色を足すだけです。赤丸の 1〜3 が下の問 1〜3 です（1 = 区間の一覧を作るか、2 = 印なしの区間を最初からチェックしておくか、3 = まとめた後の目次を作るか）。</figcaption>
+</figure>
+
+<h2>あなたの心配と、この案での答え</h2>
+<table>
+<tr><th>心配</th><th>今のアプリ（v2026.11.29）</th><th>この案</th></tr>
+<tr><td>動画が多いと確認が面倒</td><td>動画を1本ずつ開いて区間を見るしかない</td><td><b>A. 区間の一覧</b>で全部の区間を1画面に並べる。「①だけ」「印なし」で絞って見られる</td></tr>
+<tr><td>1本に保存する前に調整したい</td><td>まとめる前の確認は「つなぐ順番」が出るだけ。区間ごとに入れる・外すは選べない</td><td>A でチェックを外すと、まとめるときに入らない。区間そのものは消えないので、後で戻せる。範囲は行をクリックして <b>B. 編集画面</b>で直す</td></tr>
+<tr><td>1本に保存してから見て確かめたい</td><td>まとめた動画から元の区間に戻る手段がない</td><td><b>C. 目次</b>に「何秒目がどの区間か」を出す。「この区間を直す」で B に戻り、A からまとめ直す</td></tr>
+<tr><td>トリックの取りこぼし</td><td>—</td><td>AIは区間を消さない。①モデルが見落としても、その区間は「印なし」として一覧に残る</td></tr>
+</table>
+<p class="m">表 1 — 今のアプリの確認ダイアログは <span class="mono">flutter_app/lib/merge_dialogs.dart</span>（つなぐ順番・対象外の本数を出すだけ）。まとめる対象は <span class="mono">merge_plan.dart</span> で「一覧の順・全区間」に固定されています。</p>
+
+<h2>印の付き方の例</h2>
+<div class="ab">
+<figure><svg viewBox="0 0 340 120" role="img" aria-label="1本の動画の区間に印が付く様子">
+<style>.ta1{font:400 10.5px 'IBM Plex Sans JP',sans-serif;fill:#64707C}.tk1{font:500 10.5px 'IBM Plex Sans JP',sans-serif;fill:#212529}</style>
+<text x="10" y="20" class="tk1">1本の動画（30秒）</text>
+<rect x="10" y="34" width="320" height="18" fill="#F6F8FA" stroke="#DEE2E6"/>
+<rect x="20" y="34" width="110" height="18" fill="#9AA4AE"/><rect x="170" y="34" width="60" height="18" fill="#DC2626"/><rect x="170" y="48" width="60" height="4" fill="#1266FF"/><rect x="260" y="34" width="40" height="18" fill="#1266FF"/>
+<text x="20" y="72" class="ta1">灰＝印なし</text><text x="170" y="72" class="ta1">赤＝①（下の青線＝③も）</text><text x="260" y="88" class="ta1">青＝③</text>
+<text x="10" y="110" class="ta1">区間の数・範囲は今のkiteモデルと同じ</text>
+</svg><figcaption>区間はkiteモデルが今までどおり入れる。①③のモデルは、その区間の中に当たりがあれば印を付けるだけ</figcaption></figure>
+<figure><svg viewBox="0 0 340 120" role="img" aria-label="①だけで絞り込んで見る様子">
+<style>.tb1{font:400 10.5px 'IBM Plex Sans JP',sans-serif;fill:#64707C}.tk2{font:500 10.5px 'IBM Plex Sans JP',sans-serif;fill:#212529}</style>
+<text x="10" y="20" class="tk2">区間の一覧で「①だけ」を押す</text>
+<rect x="10" y="34" width="22" height="16" fill="#DC2626"/><text x="40" y="46" class="tb1">動画3 区間2</text>
+<rect x="10" y="56" width="22" height="16" fill="#DC2626"/><text x="40" y="68" class="tb1">動画6 区間2</text>
+<rect x="10" y="78" width="22" height="16" fill="#DC2626"/><text x="40" y="90" class="tb1">動画9 区間1 …ほか11個</text>
+<text x="10" y="112" class="tb1">トリックの候補だけを続けて確かめられる</text>
+</svg><figcaption>絞り込みは見え方だけ。チェック（まとめるかどうか）は変わらない</figcaption></figure>
+</div>
+<p class="m">図 2 — 模式図。①の当たりは別の撮影日で約7割（7/4：53場面のうち36）、③人物は AUC 0.96 です。印が付いていない区間にもトリックが入っていることがあります。</p>
+
+<h2>決めてほしいこと (3 問 — 未回答は推奨で進める)</h2>
+<div class="qcard"><p class="qt">問 1. 全動画の区間を1画面に並べる「区間の一覧」を作るか（図 1 の 1）</p><ul>
+<li><b>A. 作る。①③の色・絞り込み・チェック（まとめるかどうか）を付ける</b><span class="rec">推奨</span> — 利点: 動画が多くても、1画面で見て選べる。まとめる前の調整がここで済む。代償: 新しい画面なので、次の版で一番作る量が多い（サムネ・絞り込み・チェックの記録）。</li>
+<li>B. 作らない。今の編集画面に色を付けるだけ — 利点: 作る量が少なく、早く出せる。代償: 確認は今と同じく1本ずつ開く。まとめる前に区間を選んで外すこともできない。</li>
+</ul>
+<p class="m">根拠: 今は動画一覧（<span class="mono">clip_list.dart</span>）に区間の中身が出ず、区間は編集画面（<span class="mono">segment_chips.dart</span>）でしか見えない。オーナー素材は1日で54本・区間は数十個ある。</p>
+</div>
+<div class="qcard"><p class="qt">問 2. 「印なし」の区間を、最初からまとめる対象（チェックあり）にしておくか（図 1 の 2）</p><ul>
+<li><b>A. チェックありで始める。外すのはオーナー</b><span class="rec">推奨</span> — 前回の赤ペン（owner-eval-02）で決めた「AIは印を付けるまで、採否はオーナー」のとおり。利点: 何もしなくても今と同じ動画ができ、トリックの取りこぼしが増えない。代償: 短くしたいときは、オーナーが「印なし」で絞って外す手間がある。</li>
+<li>B. チェックなしで始める。①③の区間だけが最初からまとめる対象 — 利点: そのまままとめると、トリックと人物だけの短い動画になる。区間は一覧に残るので、チェックを入れれば戻せる。代償: 一覧を見ずにまとめると、①が見落としたトリック（別の日で約3割）が入らない。</li>
+</ul>
+<p class="m">根拠: 計画書 Step 2 の 7/4 ①の結果（10月だけで学習して 53場面のうち36）。kite の区間は①トリックの94%を含む（計画書 §4）。</p>
+</div>
+<div class="qcard"><p class="qt">問 3. 1本にまとめた後の「目次」を作るか（図 1 の 3）</p><ul>
+<li><b>A. 作る。まとめ終わりに目次を出し、「この区間を直す」で編集画面に戻れる。まとめ直すと新しい名前で保存する</b><span class="rec">推奨</span> — 利点: まとめてから見て確かめたい人も、戻って直せる。前のファイルは上書きしない。代償: まとめるたびにファイルが増える（古いものは自分で消す）。</li>
+<li>B. 作らない。直したいときは自分で区間の一覧に戻ってまとめ直す — 利点: 作る量が少ない。代償: まとめた動画の何秒目がどの区間かが分からず、直す場所を探す手間がある。</li>
+</ul>
+<p class="m">根拠: 今の完了ダイアログ（<span class="mono">merge_dialogs.dart</span>）は「区間N個をつなぎました」と保存先を出すだけ。まとめる順番は <span class="mono">merge_plan.dart</span> で決まっているので、目次の時刻は計算で作れる。</p>
+</div>
+
+<details><summary>この案で変わらないこと（問いにしない）</summary>
+<table>
+<tr><th>項目</th><th>内容</th></tr>
+<tr><td>区間の入れ方</td><td>おまかせ・AI解析のkiteモデル（区間を始める点数0.5・続ける点数0.4）はそのまま</td></tr>
+<tr><td>①③のモデル</td><td>区間の中の点数の最大で印を付ける。印のしきい値は評価の結果から決める（オーナーには数字を見せず、色だけ）</td></tr>
+<tr><td>元の動画</td><td>変更しない。保存・まとめるは今までどおり別ファイルに書き出す</td></tr>
+<tr><td>提案0個の動画</td><td>v2026.11.29 と同じく、保存・まとめるの対象外（動画一覧に「AIの提案なし」と出る）</td></tr>
+</table>
+</details>
+<footer class="m">出所: 今のアプリの画面（flutter_app/lib/clip_list.dart・segment_chips.dart・range_timeline.dart・merge_dialogs.dart・merge_plan.dart）、計画書（flutter_app/HIGHLIGHT_MODELS_PLAN.md）の 7/4 ①と③の結果、前回の赤ペン release-1129-01・owner-eval-02 への回答。回答は下のフォームから。未回答の問は推奨案で確定する。</footer>
+
+
+</section>
+<!-- ================= シートここまで ================= -->
+
+<!-- ================= 回答フォーム ================= -->
+<section id="akForm">
+<h2>回答 (未回答 = お任せ = 推奨案で確定)</h2>
+<p class="m">上の問いカードを見て選ぶ。迷う問いは未選択のままでよい。書き終えたら一番下の [貼り付ける文章を作る] を押し、出たテキストを Claude Code のターミナルに貼って Enter。</p>
+
+<div class="q" data-qid="q1">
+  <h3>Q1. 全動画の区間を1画面に並べる「区間の一覧」を作るか</h3>
+  <label><input type="radio" name="q1" value="A"><b>A. 作る。①③の色・絞り込み・チェックを付ける</b><span class="rec">推奨</span>
+    <div class="opt-d">動画が多くても1画面で選べる。次の版で一番作る量が多い。</div>
+    <figure class="thumb"><svg viewBox="0 0 340 70" role="img" aria-label="区間を一覧で並べる様子">
+<style>.tq1{font:400 10.5px 'IBM Plex Sans JP',sans-serif;fill:#64707C}</style>
+<rect x="10" y="8" width="10" height="10" fill="#212529"/><rect x="26" y="6" width="22" height="14" fill="#DC2626"/><text x="56" y="17" class="tq1">動画3 区間2</text>
+<rect x="10" y="26" width="10" height="10" fill="#212529"/><rect x="26" y="24" width="22" height="14" fill="#1266FF"/><text x="56" y="35" class="tq1">動画5 区間1</text>
+<rect x="10" y="44" width="10" height="10" fill="#fff" stroke="#64707C"/><rect x="26" y="42" width="22" height="14" fill="#9AA4AE"/><text x="56" y="53" class="tq1">動画6 区間1（外した）</text>
+</svg><figcaption>全部の区間を1画面に。チェックでまとめるかを選ぶ</figcaption></figure></label>
+  <label><input type="radio" name="q1" value="B"><b>B. 作らない。編集画面に色を付けるだけ</b>
+    <div class="opt-d">早く出せる。確認は今と同じく1本ずつ。</div></label>
+  <textarea name="q1_note" placeholder="補足 (任意)"></textarea>
+</div>
+
+<div class="q" data-qid="q2">
+  <h3>Q2. 「印なし」の区間を、最初からまとめる対象にしておくか</h3>
+  <label><input type="radio" name="q2" value="A"><b>A. チェックありで始める。外すのはオーナー</b><span class="rec">推奨</span>
+    <div class="opt-d">何もしなければ今と同じ動画。トリックの取りこぼしは増えない。</div>
+    <figure class="thumb"><svg viewBox="0 0 340 50" role="img" aria-label="印なしもチェックありで始める様子">
+<style>.tq2{font:400 10.5px 'IBM Plex Sans JP',sans-serif;fill:#64707C}</style>
+<rect x="10" y="10" width="320" height="14" fill="#F6F8FA" stroke="#DEE2E6"/>
+<rect x="30" y="10" width="60" height="14" fill="#9AA4AE"/><rect x="130" y="10" width="40" height="14" fill="#DC2626"/><rect x="230" y="10" width="40" height="14" fill="#1266FF"/>
+<text x="10" y="42" class="tq2">灰・赤・青すべてまとめる対象（灰は自分で外せる）</text>
+</svg><figcaption>全部入りで始める</figcaption></figure></label>
+  <label><input type="radio" name="q2" value="B"><b>B. チェックなしで始める。①③だけが最初の対象</b>
+    <div class="opt-d">そのままで短い動画になる。見落としたトリックは、チェックを入れるまで入らない。</div>
+    <figure class="thumb"><svg viewBox="0 0 340 50" role="img" aria-label="①③だけで始める様子">
+<style>.tq3{font:400 10.5px 'IBM Plex Sans JP',sans-serif;fill:#64707C}</style>
+<rect x="10" y="10" width="320" height="14" fill="#F6F8FA" stroke="#DEE2E6"/>
+<rect x="30" y="10" width="60" height="14" fill="#fff" stroke="#9AA4AE" stroke-dasharray="3 2"/><rect x="130" y="10" width="40" height="14" fill="#DC2626"/><rect x="230" y="10" width="40" height="14" fill="#1266FF"/>
+<text x="10" y="42" class="tq3">赤・青だけまとめる対象（灰は残っていて、入れ直せる）</text>
+</svg><figcaption>①③だけで始める</figcaption></figure></label>
+  <textarea name="q2_note" placeholder="補足 (任意)"></textarea>
+</div>
+
+<div class="q" data-qid="q3">
+  <h3>Q3. 1本にまとめた後の「目次」を作るか</h3>
+  <label><input type="radio" name="q3" value="A"><b>A. 作る。「この区間を直す」で戻り、まとめ直しは新しい名前で保存</b><span class="rec">推奨</span>
+    <div class="opt-d">まとめてから見て直せる。ファイルは増える。</div></label>
+  <label><input type="radio" name="q3" value="B"><b>B. 作らない。自分で一覧に戻ってまとめ直す</b>
+    <div class="opt-d">作る量は少ない。直す場所を探す手間がある。</div></label>
+  <textarea name="q3_note" placeholder="補足 (任意)"></textarea>
+</div>
+
+
+<!-- akapin:start -->
+<h2>シートへの赤ピン</h2>
+<div class="q" id="pinBox">
+  <p class="m" style="margin-top:0">上のボタンで「✎ 視覚訂正モード」を ON にし、シートの上の直したい場所をクリックすると赤① が置かれる。その場で訂正文を書く。場所は目安で、訂正の正は本文。</p>
+  <p id="pinEmpty">まだピンはありません。</p>
+  <ul id="pinList"></ul>
+</div>
+<!-- akapin:end -->
+
+<h2>全体への赤ペン</h2>
+<div class="q redpen">
+  <p class="m" style="margin-top:0">訂正・追加要望・「そもそも」の指摘はここへ。複数行でよい。</p>
+  <textarea name="global_note" placeholder=""></textarea>
+</div>
+
+<div class="sendbar">
+  <button id="genBtn" type="button" onclick="generatePrompt()">貼り付ける文章を作る</button>
+  <div id="status" class="status"></div>
+  <textarea id="out" readonly onclick="this.select()"></textarea>
+</div>
+</section>
+
+</main>
+<script>
+// TODO: 質問 id → 見出し (回答プロンプトの行になる。.q の radio name と同期)
+var QUESTIONS = {
+  q1: "Q1. 全動画の区間を1画面に並べる「区間の一覧」を作るか",
+  q2: "Q2. 「印なし」の区間を、最初からまとめる対象にしておくか",
+  q3: "Q3. 1本にまとめた後の「目次」を作るか"
+};
+// TODO: シートごとに一意な固定キー (例: "akapen-settings-01")。使い回すと別のシートの下書きが復元される
+var DRAFT_KEY = "akapen-ui-marks-1129-01";
+// TODO: 回答プロンプトの見出しに入るラベル (例: "settings-01")
+var DOC = "ui-marks-1129-01";
+
+/* ---------- 下書き (radio・textarea・ピン) ---------- */
+function saveDraft() {
+  try {
+    var d = {};
+    /* akapin:start */
+    d.pins = PINS.map(function (p) { return { x: p.x, y: p.y, note: p.note }; });
+    /* akapin:end */
+    document.querySelectorAll("#akForm input[type=radio]:checked").forEach(function (el) { d[el.name] = el.value; });
+    document.querySelectorAll("#akForm textarea").forEach(function (el) {
+      if (el.id !== "out" && el.name && el.value) d[el.name] = el.value;
+    });
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(d));
+  } catch (e) {}
+}
+function loadDraft() {
+  try {
+    var d = JSON.parse(localStorage.getItem(DRAFT_KEY) || "{}");
+    Object.keys(d).forEach(function (k) {
+      if (k === "pins") return;   // 別部品の下書き (部品が無ければ無視)
+      try {
+        // radio の値は英数のみ。textarea の値 (改行や引用符入り) をセレクタに埋め込まない
+        if (!/_note$/.test(k) && k !== "global_note" && /^[A-Za-z0-9]+$/.test(String(d[k]))) {
+          var r = document.querySelector('#akForm input[name="' + k + '"][value="' + d[k] + '"]');
+          if (r) { r.checked = true; return; }
+        }
+        var t = document.querySelector('#akForm textarea[name="' + k + '"]');
+        if (t) t.value = d[k];
+      } catch (e) {}
+    });
+    /* akapin:start */
+    if (Array.isArray(d.pins)) {
+      d.pins.forEach(function (p) {
+        if (typeof p.x === "number" && typeof p.y === "number") addPin(p.x, p.y, String(p.note || ""), true);
+      });
+      renderPins();
+    }
+    /* akapin:end */
+  } catch (e) {}
+}
+document.getElementById("akForm").addEventListener("change", saveDraft);
+document.getElementById("akForm").addEventListener("input", saveDraft);
+
+// 各質問に「選択を解除」を付ける (誤クリックの取り消し = お任せに戻す)
+document.querySelectorAll("#akForm .q[data-qid]").forEach(function (q) {
+  var radios = q.querySelectorAll("input[type=radio]");
+  if (!radios.length) return;
+  var a = document.createElement("a");
+  a.textContent = "選択を解除 (お任せに戻す)";
+  a.className = "clearsel";
+  a.onclick = function () { radios.forEach(function (r) { r.checked = false; }); saveDraft(); };
+  q.appendChild(a);
+});
+
+/* akapin:start */
+/* ---------- 赤ピン (視覚訂正) ---------- */
+var PINS = [];            // [{ x, y, note, el }] — x/y は #akSheet 左上原点の % (整数)
+var PIN_MODE = false;
+var SHEET = document.getElementById("akSheet");
+var POP = null;           // 開いているポップオーバー { el, pin }
+
+function circled(n) {
+  // ①〜⑳ / ㉑〜㉟ / ㊱〜㊿。それ以上は (n)
+  if (n >= 1 && n <= 20) return String.fromCharCode(0x2460 + n - 1);
+  if (n >= 21 && n <= 35) return String.fromCharCode(0x3251 + n - 21);
+  if (n >= 36 && n <= 50) return String.fromCharCode(0x32B1 + n - 36);
+  return "(" + n + ")";
+}
+function togglePinMode(force) {
+  PIN_MODE = (typeof force === "boolean") ? force : !PIN_MODE;
+  var b = document.getElementById("pinToggle");
+  SHEET.classList.toggle("pinmode", PIN_MODE);
+  b.classList.toggle("on", PIN_MODE);
+  b.setAttribute("aria-pressed", PIN_MODE ? "true" : "false");
+  b.textContent = PIN_MODE ? "✎ 視覚訂正モード: ON — シートの上をクリック" : "✎ 視覚訂正モード: OFF";
+  if (!PIN_MODE) closePop();
+}
+function addPin(x, y, note, silent) {
+  var el = document.createElement("div");
+  el.className = "akpin";
+  var pin = { x: x, y: y, note: note || "", el: el };
+  el.style.left = x + "%";
+  el.style.top = y + "%";
+  el.addEventListener("click", function (ev) {
+    ev.stopPropagation();
+    if (PIN_MODE) openPop(pin);
+  });
+  SHEET.appendChild(el);
+  PINS.push(pin);
+  if (!silent) { renderPins(); saveDraft(); }
+  return pin;
+}
+function removePin(pin) {
+  var i = PINS.indexOf(pin);
+  if (i < 0) return;
+  if (POP && POP.pin === pin) closePop();
+  pin.el.remove();
+  PINS.splice(i, 1);
+  renderPins();
+  saveDraft();
+}
+function pinIndex(pin) { return PINS.indexOf(pin) + 1; }
+function renderPins() {
+  PINS.forEach(function (p, i) { p.el.textContent = String(i + 1); p.el.title = "赤" + circled(i + 1) + " " + p.note; });
+  var ul = document.getElementById("pinList");
+  var empty = document.getElementById("pinEmpty");
+  ul.innerHTML = "";
+  empty.style.display = PINS.length ? "none" : "";
+  PINS.forEach(function (p, i) {
+    var li = document.createElement("li");
+    var no = document.createElement("span"); no.className = "no"; no.textContent = "赤" + circled(i + 1);
+    var xy = document.createElement("span"); xy.className = "xy"; xy.textContent = "(x" + p.x + "% · y" + p.y + "%)";
+    var tx = document.createElement("span"); tx.className = "txt"; tx.textContent = p.note || "(本文なし)";
+    var ops = document.createElement("span"); ops.className = "ops";
+    var ed = document.createElement("a"); ed.textContent = "編集";
+    ed.onclick = function () { togglePinMode(true); p.el.scrollIntoView({ block: "center" }); openPop(p); };
+    var dl = document.createElement("a"); dl.textContent = "削除";
+    dl.onclick = function () { removePin(p); };
+    ops.appendChild(ed); ops.appendChild(dl);
+    li.appendChild(no); li.appendChild(xy); li.appendChild(tx); li.appendChild(ops);
+    ul.appendChild(li);
+  });
+}
+function openPop(pin) {
+  closePop();
+  PINS.forEach(function (p) { p.el.classList.remove("active"); });
+  pin.el.classList.add("active");
+  var pop = document.createElement("div");
+  pop.className = "akpop";
+  // ピンの右下に出す。右端にかかるときは左側へ
+  var left = pin.x + (pin.x > 60 ? -2 : 2), top = pin.y;
+  pop.style.left = left + "%";
+  pop.style.top = "calc(" + top + "% + 14px)";
+  if (pin.x > 60) pop.style.transform = "translateX(-100%)";
+  var t = document.createElement("div"); t.className = "t";
+  t.textContent = "赤" + circled(pinIndex(pin)) + " (x" + pin.x + "% · y" + pin.y + "%)";
+  var ta = document.createElement("textarea");
+  ta.placeholder = "ここをどう直すか (空のまま保存すると削除)";
+  ta.value = pin.note;
+  var row = document.createElement("div"); row.className = "row";
+  var del = document.createElement("button"); del.type = "button"; del.className = "del"; del.textContent = "削除";
+  del.onclick = function (ev) { ev.stopPropagation(); removePin(pin); };
+  var save = document.createElement("button"); save.type = "button"; save.className = "save"; save.textContent = "保存";
+  save.onclick = function (ev) {
+    ev.stopPropagation();
+    var v = ta.value.trim();
+    if (!v) { removePin(pin); return; }
+    pin.note = v;
+    closePop();
+    renderPins();
+    saveDraft();
+  };
+  ta.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape") { ev.preventDefault(); save.onclick(ev); }
+    if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); save.onclick(ev); }
+  });
+  pop.addEventListener("click", function (ev) { ev.stopPropagation(); });
+  pop.addEventListener("mousedown", function (ev) { ev.stopPropagation(); });
+  row.appendChild(del); row.appendChild(save);
+  pop.appendChild(t); pop.appendChild(ta); pop.appendChild(row);
+  SHEET.appendChild(pop);
+  POP = { el: pop, pin: pin, ta: ta };
+  ta.focus();
+}
+function closePop() {
+  if (!POP) return;
+  // 閉じるときも本文を拾う (クリックで外へ出たときの取りこぼし防止)
+  var v = POP.ta.value.trim();
+  var pin = POP.pin;
+  POP.el.remove();
+  POP = null;
+  pin.el.classList.remove("active");
+  if (!v) { removePin(pin); return; }
+  if (v !== pin.note) { pin.note = v; renderPins(); saveDraft(); }
+}
+SHEET.addEventListener("click", function (ev) {
+  if (!PIN_MODE) return;
+  // ピンモード中はリンク・summary の標準の動作を止める (details の開閉でシートの高さが変わり、ピンがずれる)
+  ev.preventDefault();
+  if (POP) { closePop(); return; }   // 開いているポップオーバーはまず閉じる
+  var r = SHEET.getBoundingClientRect();
+  var x = Math.round((ev.clientX - r.left) / r.width * 100);
+  var y = Math.round((ev.clientY - r.top) / r.height * 100);
+  x = Math.max(0, Math.min(100, x)); y = Math.max(0, Math.min(100, y));
+  var pin = addPin(x, y, "");
+  openPop(pin);
+});
+/* akapin:end */
+
+/* ---------- 回答プロンプト (references/reply-format.md の固定形) ---------- */
+function oneLine(s) { return s.trim().replace(/\s*\n\s*/g, " "); }
+function buildPrompt() {
+  var lines = ["【赤ペン回答】" + DOC];
+  /* akapin:start */
+  // 赤ピン (ある時だけ、Q 行より先)
+  PINS.forEach(function (p, i) {
+    if (!p.note.trim()) return;
+    lines.push("赤" + circled(i + 1) + " (x" + p.x + "% · y" + p.y + "%) " + oneLine(p.note));
+  });
+  /* akapin:end */
+  Object.keys(QUESTIONS).forEach(function (qid) {
+    var choiceEl = document.querySelector('#akForm input[name="' + qid + '"]:checked');
+    var noteEl = document.querySelector('#akForm textarea[name="' + qid + '_note"]');
+    var note = noteEl ? noteEl.value.trim() : "";
+    var line = QUESTIONS[qid] + ": ";
+    if (choiceEl) {
+      var lab = choiceEl.closest("label");
+      var b = lab ? lab.querySelector("b") : null;
+      var lbl = b ? b.innerText.trim() : "";
+      // 太字が "A. 選択肢" 形式なら先頭の記号を剥がす (A — A. の重複防止)
+      lbl = lbl.replace(new RegExp("^" + choiceEl.value + "[.．]\\s*"), "");
+      line += choiceEl.value + " — " + (lbl || choiceEl.value);
+    } else {
+      line += "(未選択 = お任せ)";
+    }
+    if (note) line += " / 補足: " + oneLine(note);
+    lines.push(line);
+  });
+  var g = document.querySelector('#akForm textarea[name="global_note"]');
+  var gv = g ? g.value.trim() : "";
+  lines.push("全体への赤ペン: " + (gv || "(なし)"));
+  lines.push("---");
+  lines.push("上の回答を反映して作業を続けてください。お任せの項目は推奨案で確定してください。");
+  return lines.join("\n");
+}
+function generatePrompt() {
+  /* akapin:start */
+  closePop();
+  /* akapin:end */
+  var text = buildPrompt();
+  /* akrelay:start */
+  if (RELAY) { relaySend(text); return; }
+  /* akrelay:end */
+  copyPrompt(text, "");
+}
+function copyPrompt(text, prefix) {
+  var out = document.getElementById("out");
+  out.style.display = "block";
+  out.value = text;
+  var done = function (copied) {
+    setStatus(prefix + (copied
+      ? "✓ コピーしました — Claude Code のターミナルに貼り付けて Enter"
+      : "下のテキストを選択してコピーし、Claude Code に貼り付けてください"), copied ? "ok" : "err");
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
+  } else {
+    try { out.select(); done(document.execCommand("copy")); } catch (e) { done(false); }
+  }
+}
+function setStatus(msg, cls) {
+  var el = document.getElementById("status");
+  el.textContent = msg;
+  el.className = "status " + cls;
+}
+
+var RELAY = null;                       // 中継 (別部品が検知時に設定。無ければ null = コピー経路)
+/* akrelay:start */
+/* ---------- 直接送信 (assets/akapen-serve.py のローカル中継。http で開かれた時だけ) ---------- */
+var SENT_KEY = DRAFT_KEY + ":sent";     // 送信済みの記録 (再送はいつでも可)
+function relaySheetName() {
+  var n = location.pathname.split("/").pop() || "";
+  try { return decodeURIComponent(n); } catch (e) { return n; }
+}
+function relayUi() {
+  var btn = document.getElementById("genBtn");
+  btn.textContent = localStorage.getItem(SENT_KEY) ? "もう一度送信" : "送信";
+  document.querySelectorAll("#akForm p.m").forEach(function (p) {
+    p.innerHTML = p.innerHTML.replace(/一番下の \[貼り付ける文章を作る\] を押し、出たテキストを Claude Code のターミナルに貼って Enter/, "一番下の [送信] を押す (ターミナルに貼る必要はない)");
+  });
+}
+function relayDetect() {
+  if (!/^https?:$/.test(location.protocol) || !window.fetch) return;
+  fetch("/akapen-ping", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
+    if (j && j.ok) { RELAY = { sheet: relaySheetName() }; relayUi(); }
+  }).catch(function () {});
+}
+function relaySend(text) {
+  var btn = document.getElementById("genBtn");
+  btn.disabled = true;
+  setStatus("送信中…", "");
+  fetch("/akapen-answer", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sheet: RELAY.sheet, text: text }) })
+    .then(function (r) { return r.json().then(function (j) { return (r.ok && j && j.ok) ? j : Promise.reject(j && j.error || ("HTTP " + r.status)); }); })
+    .then(function () {
+      try { localStorage.setItem(SENT_KEY, String(Date.now())); } catch (e) {}
+      btn.disabled = false; btn.textContent = "もう一度送信";
+      document.getElementById("out").style.display = "none";
+      setStatus("✓ 送信しました。ターミナルに戻ってください (このタブは閉じてよい)", "ok");
+    })
+    .catch(function (err) {
+      btn.disabled = false;
+      copyPrompt(text, "中継に送れませんでした (" + err + ") — 代わりにコピーします: ");
+    });
+}
+/* akrelay:end */
+
+loadDraft();
+/* akrelay:start */
+relayDetect();
+/* akrelay:end */
+</script>
+</body>
+</html>
