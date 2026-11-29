@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'clip_session.dart';
+import 'marks.dart';
 
 /// 区間の選択・追加・削除の依頼を通知するだけ。確認ダイアログと状態変更は呼び出し側。
 class SegmentChips extends StatelessWidget {
@@ -10,13 +11,17 @@ class SegmentChips extends StatelessWidget {
       required this.enabled,
       required this.onSelect,
       required this.onAdd,
-      required this.onRemove});
+      required this.onRemove,
+      this.marks = const []});
   final List<ClipSegment> segments;
   final int selected;
   final bool enabled;
   final ValueChanged<int> onSelect;
   final VoidCallback onAdd;
   final ValueChanged<int> onRemove;
+
+  /// 区間ごとの印（①③）。区間と同じ並び。足りない分は印なし。
+  final List<Set<SegmentMark>> marks;
 
   @override
   Widget build(BuildContext context) {
@@ -26,7 +31,23 @@ class SegmentChips extends StatelessWidget {
         child: Row(children: [
           for (var i = 0; i < segments.length; i++) ...[
             ChoiceChip(
-                label: Text('区間${i + 1}'),
+                label: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text('区間${i + 1}',
+                      style: segments[i].included
+                          ? null
+                          : const TextStyle(
+                              decoration: TextDecoration.lineThrough,
+                              color: Color(0xff8a94a0))),
+                  if (i < marks.length)
+                    for (final mark in SegmentMark.values)
+                      if (marks[i].contains(mark)) ...[
+                        const SizedBox(width: 4),
+                        MarkBadge(mark),
+                      ],
+                ]),
+                tooltip: segments[i].included
+                    ? null
+                    : '区間の一覧でチェックを外した区間（保存・まとめるに入らない）',
                 avatar: segments[i].output == null
                     ? null
                     : const Icon(Icons.check_circle,

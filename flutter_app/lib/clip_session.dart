@@ -6,6 +6,9 @@ class ClipSegment {
   int startMs;
   int endMs;
   String? output;
+
+  /// 一括保存・1本にまとめるの対象か（区間の一覧のチェック）。外しても区間は消さない。
+  bool included = true;
 }
 
 /// 1動画分のAI解析結果。同じ条件なら再解析せずに使い回す。
@@ -17,12 +20,17 @@ class AnalysisRecord {
     required this.timesMs,
     required this.scores,
     this.partial = false,
+    this.markScores = const {},
   });
   final String sportId;
   final int intervalMs;
   final int durationMs;
   final List<int> timesMs;
   final List<double> scores;
+
+  /// 印のモデルごとの点数（キーは mark_trick など、[timesMs] と同じ並び）。
+  /// 印に対応していない競技や、印を入れる前の記録では空。
+  final Map<String, List<double>> markScores;
 
   /// 中止して途中まで解析した結果か。
   final bool partial;
@@ -43,6 +51,14 @@ class AnalysisRecord {
         'partial': partial,
         'timesMs': timesMs,
         'scores': [for (final score in scores) double.parse(score.toStringAsFixed(3))],
+        if (markScores.isNotEmpty)
+          'markScores': {
+            for (final entry in markScores.entries)
+              entry.key: [
+                for (final score in entry.value)
+                  double.parse(score.toStringAsFixed(3))
+              ]
+          },
       };
 
   /// 記録が壊れている場合は FormatException（解析結果だけ捨てて動画は残す）。
@@ -77,7 +93,25 @@ class AnalysisRecord {
         for (final value in scores)
           value is num ? value.toDouble() : throw const FormatException('点数が不正です')
       ],
+      markScores: _markScores(raw['markScores'], times.length),
     );
+  }
+
+  /// 印の点数は付けたしの情報なので、壊れていれば捨てる（解析結果と区間は残す）。
+  static Map<String, List<double>> _markScores(Object? raw, int length) {
+    if (raw is! Map) return const {};
+    final result = <String, List<double>>{};
+    for (final entry in raw.entries) {
+      final key = entry.key, values = entry.value;
+      if (key is! String ||
+          values is! List ||
+          values.length != length ||
+          values.any((v) => v is! num)) {
+        return const {};
+      }
+      result[key] = [for (final v in values) (v as num).toDouble()];
+    }
+    return result;
   }
 }
 

@@ -134,10 +134,24 @@ bool Win32Window::Create(const std::wstring& title,
   UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
   double scale_factor = dpi / 96.0;
 
+  int x = Scale(origin.x, scale_factor), y = Scale(origin.y, scale_factor);
+  int width = Scale(size.width, scale_factor);
+  int height = Scale(size.height, scale_factor);
+  // 画面が小さい（例：1280x720 でタスクバーあり）と、下のボタン列がタスクバーの裏に隠れる。
+  // 作業領域（タスクバーを除いた範囲）に収まるよう、位置と大きさを縮める。
+  MONITORINFO info = {sizeof(MONITORINFO)};
+  if (GetMonitorInfo(monitor, &info)) {
+    const RECT& work = info.rcWork;
+    if (x < work.left) x = work.left;
+    if (y < work.top) y = work.top;
+    const int max_width = static_cast<int>(work.right - x);
+    const int max_height = static_cast<int>(work.bottom - y);
+    if (width > max_width) width = max_width;
+    if (height > max_height) height = max_height;
+  }
+
   HWND window = CreateWindow(
-      window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
-      Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),
-      Scale(size.width, scale_factor), Scale(size.height, scale_factor),
+      window_class, title.c_str(), WS_OVERLAPPEDWINDOW, x, y, width, height,
       nullptr, nullptr, GetModuleHandle(nullptr), this);
 
   if (!window) {

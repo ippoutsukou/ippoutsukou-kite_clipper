@@ -43,6 +43,8 @@ class _BatchConfirmDialogState extends State<BatchConfirmDialog> {
             if (plan.noProposalVideos > 0)
               Text('AIの提案がなかった動画${plan.noProposalVideos}本は含めません'
                   '（一覧の「︙」から全体を対象に戻せます）。'),
+            if (plan.uncheckedSegments > 0)
+              Text('区間の一覧でチェックを外した区間${plan.uncheckedSegments}個は含めません。'),
             if (plan.wholeVideos > 0)
               Text(
                   '区間を決めていない動画${plan.wholeVideos}本は、全体'

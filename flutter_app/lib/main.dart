@@ -29,6 +29,8 @@ import 'omakase.dart';
 import 'merge_plan.dart';
 import 'merge_service.dart';
 import 'merge_dialogs.dart';
+import 'marks.dart';
+import 'segment_list.dart';
 
 /// ビルド時に --dart-define=BUILD_LABEL=... で埋め込む。未指定なら dev。
 const buildLabel = String.fromEnvironment('BUILD_LABEL', defaultValue: 'dev');
@@ -112,6 +114,10 @@ class _WorkspaceState extends State<Workspace> {
   String sportId = sportModelIds.first;
   // おまかせモードの設定（作業記録に残す）。
   OmakaseSettings omakase = const OmakaseSettings();
+  // 印のモデルのしきい値。読み込めなければ空（印は出さない）。
+  Map<SegmentMark, double> markThresholds = const {};
+  // 区間の一覧を閉じたときのスクロール位置（開き直したら同じ位置に戻す）。
+  double segmentListOffset = 0;
   late final AppLifecycleListener lifecycle;
   StreamSubscription<String>? mediaError;
   // 一括保存中だけ値を持つ。batchProgress が null でなければ進捗欄を表示する。
@@ -197,7 +203,21 @@ class _WorkspaceState extends State<Workspace> {
     });
     loading = true;
     unawaited(restoreSession());
+    unawaited(loadMarkModels().then((models) {
+      if (!mounted) return;
+      setState(() => markThresholds = {
+            for (final m in models) m.mark: m.threshold,
+          });
+    }));
   }
+
+  /// 選択中の区間の印。範囲を動かしている最中も追えるよう、画面の範囲から求める。
+  Set<SegmentMark> activeMarks(ClipItem item) => segmentMarks(item.analysis,
+      range.start.round(), range.end.round(), markThresholds);
+
+  /// 区間の印（①③）。解析結果に残した点数と、印のモデルのしきい値から決める。
+  Set<SegmentMark> marksOf(ClipItem item, ClipSegment segment) => segmentMarks(
+      item.analysis, segment.startMs, segment.endMs, markThresholds);
 
   @override
   void dispose() {
@@ -339,6 +359,45 @@ class _WorkspaceState extends State<Workspace> {
     } finally {
       if (mounted) setState(() => loading = false);
     }
+  }
+
+  /// 区間の一覧（全動画の区間）。閉じたら、選んだ区間を開くか、チェックした区間をまとめる。
+  Future<void> openSegmentList() async {
+    if (busy || loading) return;
+    rememberActive();
+    final result = await Navigator.push<SegmentListResult>(
+        context,
+        MaterialPageRoute(
+            builder: (_) => SegmentListPage(
+                items: session.items,
+                marksOf: marksOf,
+                canMerge: mergeSupported,
+                initialOffset: segmentListOffset,
+                onOffset: (offset) => segmentListOffset = offset,
+                onChanged: () => setState(() {}))));
+    if (!mounted) return;
+    setState(() {});
+    switch (result) {
+      case OpenSegment(:final item, :final index):
+        await openSegment(item, index);
+      case MergeChecked():
+        await runMerge();
+      case null:
+        break;
+    }
+  }
+
+  /// 動画を開いて、その区間を選ぶ（区間の一覧・目次から）。
+  Future<void> openSegment(ClipItem item, int index) async {
+    if (busy || loading || !session.items.contains(item)) return;
+    if (index < 0 || index >= item.segments.length) return;
+    if (identical(editing, item)) {
+      if (index != item.activeSegment) selectSegment(index);
+      return;
+    }
+    rememberActive();
+    item.selectSegment(index);
+    await selectClip(item);
   }
 
   Future<void> openClip(ClipItem item) async {
@@ -590,7 +649,14 @@ class _WorkspaceState extends State<Workspace> {
           const SnackBar(content: Text('AI解析は現在 Android のみ対応しています。')));
       return;
     }
-    final saved = item.analysis;
+    // 印（①③）を入れる前の版で解析した結果は、印の点数がないので使い回さない。
+    final stored = item.analysis;
+    final saved = stored != null &&
+            marksSupported(stored.sportId) &&
+            stored.markScores.isEmpty &&
+            markThresholds.isNotEmpty
+        ? null
+        : stored;
     final request = await showDialog<AnalysisRequest>(
         context: context,
         builder: (_) => AnalysisStartDialog(
@@ -618,6 +684,10 @@ class _WorkspaceState extends State<Workspace> {
       models = [for (final id in sportModelIds) await loadSportModel(id)];
       model = models.firstWhere((m) => m.id == request.sportId,
           orElse: () => models.first);
+      // カイトの競技では、同じ取り出し結果で①③の印のモデルも採点する。
+      final marks = marksSupported(request.sportId)
+          ? [for (final m in await loadMarkModels()) m.model]
+          : <SportModel>[];
       final reusable = saved != null &&
           !request.reanalyze &&
           saved.matches(
@@ -630,6 +700,7 @@ class _WorkspaceState extends State<Workspace> {
             durationMs: saved.durationMs,
             timesMs: saved.timesMs,
             scores: saved.scores,
+            scoresByModel: saved.markScores,
             modelMs: 0,
             extractMs: 0,
             inferMs: 0,
@@ -660,7 +731,11 @@ class _WorkspaceState extends State<Workspace> {
         result = await service.analyze(
             source: item.path,
             model: model,
-            others: [for (final m in models) if (m.id != model.id) m],
+            others: [
+              for (final m in models)
+                if (m.id != model.id) m,
+              ...marks,
+            ],
             intervalMs: interval,
             onProgress: (done, total) => progress.value = [done, total]);
         item.analysis = AnalysisRecord(
@@ -669,7 +744,8 @@ class _WorkspaceState extends State<Workspace> {
             durationMs: result.durationMs,
             timesMs: result.timesMs,
             scores: result.scores,
-            partial: result.cancelled || result.truncated);
+            partial: result.cancelled || result.truncated,
+            markScores: pickMarkScores(result.scoresByModel));
       }
     } catch (e) {
       error = 'AI解析に失敗しました：${describeBatchError(e)}';
@@ -777,6 +853,9 @@ class _WorkspaceState extends State<Workspace> {
       final models = [for (final id in sportModelIds) await loadSportModel(id)];
       final model = models.firstWhere((m) => m.id == settings.sportId,
           orElse: () => models.first);
+      final marks = marksSupported(settings.sportId)
+          ? [for (final m in await loadMarkModels()) m.model]
+          : <SportModel>[];
       await stopPlaybackForAnalysis();
       stopped = true;
       if (!mounted) return;
@@ -809,7 +888,11 @@ class _WorkspaceState extends State<Workspace> {
           final result = await service.analyze(
               source: item.path,
               model: model,
-              others: [for (final m in models) if (m.id != model.id) m],
+              others: [
+                for (final m in models)
+                  if (m.id != model.id) m,
+                ...marks,
+              ],
               intervalMs: interval,
               onProgress: (done, total) => progress.value = [done, total]);
           if (!mounted) return;
@@ -1003,10 +1086,38 @@ class _WorkspaceState extends State<Workspace> {
           content: Text('1本にまとめる処理を中止しました。ファイルは作っていません。')));
       return;
     }
-    await showDialog<void>(
+    final done = outcome;
+    final marks = [for (final e in plan.entries) marksOf(e.item, e.segment)];
+    // 目次をまとめたファイルの隣に残す（Windowsのみ。Androidの保存先はファイルのパスではない）。
+    final chapterFiles = <String>[];
+    String? chapterError;
+    if (Platform.isWindows && done.chapters.isNotEmpty) {
+      try {
+        final text = chapterText(done, plan.entries, marks);
+        for (final output in done.outputs) {
+          final path = chapterFilePath(output);
+          // 同じ名前があれば上書きしない（まとめたファイルの名前は毎回違うので通常は起きない）。
+          if (await File(path).exists()) continue;
+          await File(path).writeAsString(text, flush: true);
+          chapterFiles.add(path);
+        }
+      } catch (e) {
+        chapterError = describeBatchError(e);
+      }
+    }
+    if (!mounted) return;
+    final fix = await showDialog<int>(
         context: context,
         builder: (_) => MergeResultDialog(
-            outcome: outcome!, entries: plan.entries.length));
+            outcome: done,
+            entries: plan.entries,
+            marks: marks,
+            chapterFiles: chapterFiles,
+            chapterError: chapterError));
+    if (!mounted || fix == null || fix < 0 || fix >= plan.entries.length) return;
+    final entry = plan.entries[fix];
+    final index = entry.item.segments.indexOf(entry.segment);
+    if (index >= 0) await openSegment(entry.item, index);
   }
 
   bool get hasBatchTargets =>
@@ -1214,6 +1325,13 @@ class _WorkspaceState extends State<Workspace> {
                     RangeValues(editing!.segments[i].startMs.toDouble(),
                         editing!.segments[i].endMs.toDouble()),
             ],
+            otherMarks: [
+              if (editing != null)
+                for (var i = 0; i < editing!.segments.length; i++)
+                  if (i != editing!.activeSegment)
+                    marksOf(editing!, editing!.segments[i]),
+            ],
+            marks: editing == null ? const {} : activeMarks(editing!),
             compact: MediaQuery.sizeOf(context).height < 700,
             onChanged: busy || loading || durationMs == 0
                 ? null
@@ -1237,6 +1355,12 @@ class _WorkspaceState extends State<Workspace> {
               onSelect: selectSegment,
               onAdd: addSegment,
               onRemove: (index) => unawaited(removeSegment(index)),
+              marks: [
+                for (var i = 0; i < editing!.segments.length; i++)
+                  i == editing!.activeSegment
+                      ? activeMarks(editing!)
+                      : marksOf(editing!, editing!.segments[i]),
+              ],
             ),
           ],
           const SizedBox(height: 6),
@@ -1543,6 +1667,12 @@ class _WorkspaceState extends State<Workspace> {
                         size: 18),
                     label: const Text('すべて保存…'),
                   );
+                  final listButton = OutlinedButton.icon(
+                    onPressed:
+                        busy || loading || !hasBatchTargets ? null : openSegmentList,
+                    icon: const Icon(Icons.view_list_outlined, size: 18),
+                    label: const Text('区間の一覧…'),
+                  );
                   final mergeButton = OutlinedButton.icon(
                     onPressed: busy || loading || !canMerge ? null : runMerge,
                     icon: const Icon(Icons.merge_outlined, size: 18),
@@ -1569,6 +1699,8 @@ class _WorkspaceState extends State<Workspace> {
                           const SizedBox(width: 8),
                           Expanded(child: saveButton),
                         ]),
+                        const SizedBox(height: 8),
+                        listButton,
                         if (mergeSupported) ...[
                           const SizedBox(height: 8),
                           mergeButton,
@@ -1578,6 +1710,8 @@ class _WorkspaceState extends State<Workspace> {
                   }
                   return Row(children: [
                     Expanded(child: label),
+                    listButton,
+                    const SizedBox(width: 8),
                     if (mergeSupported) ...[
                       mergeButton,
                       const SizedBox(width: 8),

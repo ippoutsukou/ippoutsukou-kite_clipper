@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'batch_plan.dart';
+import 'marks.dart';
 import 'merge_plan.dart';
 import 'merge_service.dart';
 
@@ -130,6 +132,8 @@ class _MergeConfirmDialogState extends State<MergeConfirmDialog> {
             if (plan.noProposalVideos > 0)
               Text('AIの提案がなかった動画${plan.noProposalVideos}本は含めません'
                   '（一覧の「︙」から全体を対象に戻せます）。'),
+            if (plan.uncheckedSegments > 0)
+              Text('区間の一覧でチェックを外した区間${plan.uncheckedSegments}個は含めません。'),
             if (plan.wholeVideos > 0)
               Text(
                   '区間を決めていない動画${plan.wholeVideos}本は、全体'
@@ -239,33 +243,148 @@ class MergeFailureDialog extends StatelessWidget {
       );
 }
 
-/// まとめ終わったあとの結果。
+/// 目次の文字（まとめたファイルの隣に残す）。出力ごとに見出しを付ける。
+String chapterText(MergeOutcome outcome, List<BatchEntry> entries,
+    List<Set<SegmentMark>> marks) {
+  final lines = <String>[
+    'Kite Clipper 目次'
+        '${outcome.measured ? '' : '（時刻は区間の長さからの目安）'}',
+  ];
+  for (var o = 0; o < outcome.outputs.length; o++) {
+    lines.add('');
+    lines.add('■ ${_fileName(outcome.outputs[o])}');
+    for (final c in outcome.chapters.where((c) => c.outputIndex == o)) {
+      final e = entries[c.entryIndex];
+      final m = c.entryIndex < marks.length ? marks[c.entryIndex] : const <SegmentMark>{};
+      final label = m.isEmpty ? '印なし' : [for (final k in SegmentMark.values) if (m.contains(k)) k.label].join('・');
+      lines.add('${chapterTime(c.startMs)}  ${e.item.name} 区間${e.segmentNumber}'
+          '（元動画の ${_seconds(e.segment.startMs)}〜${_seconds(e.segment.endMs)}秒）  $label');
+    }
+  }
+  return '${lines.join('\r\n')}\r\n';
+}
+
+String _fileName(String path) => path.split(RegExp(r'[/\\]')).last;
+
+/// まとめたファイルの隣に置く目次のパス（`kite_merged_….mp4` → `kite_merged_…_目次.txt`）。
+String chapterFilePath(String output) {
+  final dot = output.lastIndexOf('.');
+  return '${dot > 0 ? output.substring(0, dot) : output}_目次.txt';
+}
+
+/// まとめ終わったあとの結果と目次。「この区間を直す」を押すと、その区間の番号（つなぐ順）を返す。
 class MergeResultDialog extends StatelessWidget {
   const MergeResultDialog(
-      {super.key, required this.outcome, required this.entries});
+      {super.key,
+      required this.outcome,
+      required this.entries,
+      this.marks = const [],
+      this.chapterFiles = const [],
+      this.chapterError});
   final MergeOutcome outcome;
-  final int entries;
+  final List<BatchEntry> entries;
+
+  /// 区間ごとの印（[entries] と同じ並び）。
+  final List<Set<SegmentMark>> marks;
+
+  /// 書き出した目次のファイル。
+  final List<String> chapterFiles;
+  final String? chapterError;
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-        title: Text(outcome.outputs.length > 1
-            ? '形式ごとに${outcome.outputs.length}本にまとめました'
-            : '1本にまとめました'),
-        content: SingleChildScrollView(
+  Widget build(BuildContext context) {
+    final multi = outcome.outputs.length > 1;
+    return AlertDialog(
+      title: Text(multi
+          ? '形式ごとに${outcome.outputs.length}本にまとめました'
+          : '1本にまとめました'),
+      content: SizedBox(
+        width: 560,
+        child: SingleChildScrollView(
             child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-              Text('区間$entries個をつなぎました'
+              Text('区間${entries.length}個をつなぎました'
                   '（${outcome.lossless ? '作り直しなし' : '作り直しあり'}・'
                   '${(outcome.elapsed.inMilliseconds / 1000).toStringAsFixed(1)}秒）'),
               const SizedBox(height: 8),
               const Text('保存先', style: TextStyle(fontWeight: FontWeight.w700)),
               for (final output in outcome.outputs) SelectableText(output),
+              if (outcome.chapters.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(
+                    '目次${outcome.measured ? '' : '（時刻は目安）'}',
+                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                const Text(
+                    '直したい区間は「この区間を直す」で編集画面に戻り、直したら「区間の一覧」からまとめ直してください。'
+                    'まとめ直したファイルは新しい名前で保存し、今のファイルはそのまま残します。',
+                    style: _note),
+                for (var o = 0; o < outcome.outputs.length; o++) ...[
+                  if (multi)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                          '${o + 1}本目：${_fileName(outcome.outputs[o])}',
+                          style: _note),
+                    ),
+                  for (final c in outcome.chapters.where((c) => c.outputIndex == o))
+                    _ChapterRow(
+                        chapter: c,
+                        entry: entries[c.entryIndex],
+                        marks: c.entryIndex < marks.length
+                            ? marks[c.entryIndex]
+                            : const {},
+                        onFix: () => Navigator.pop(context, c.entryIndex)),
+                ],
+                if (chapterFiles.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  const Text('目次のファイル', style: _note),
+                  for (final f in chapterFiles) SelectableText(f, style: _note),
+                ],
+                if (chapterError != null)
+                  Text('目次のファイルは作れませんでした：$chapterError', style: _note),
+              ],
             ])),
-        actions: [
-          FilledButton(
-              onPressed: () => Navigator.pop(context), child: const Text('閉じる')),
-        ],
+      ),
+      actions: [
+        FilledButton(
+            onPressed: () => Navigator.pop(context), child: const Text('閉じる')),
+      ],
+    );
+  }
+}
+
+class _ChapterRow extends StatelessWidget {
+  const _ChapterRow(
+      {required this.chapter,
+      required this.entry,
+      required this.marks,
+      required this.onFix});
+  final MergeChapter chapter;
+  final BatchEntry entry;
+  final Set<SegmentMark> marks;
+  final VoidCallback onFix;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(children: [
+          SizedBox(
+              width: 56,
+              child: Text(chapterTime(chapter.startMs),
+                  style: const TextStyle(
+                      fontFeatures: [FontFeature.tabularFigures()]))),
+          for (final mark in SegmentMark.values)
+            if (marks.contains(mark)) ...[
+              MarkBadge(mark),
+              const SizedBox(width: 4),
+            ],
+          Expanded(
+            child: Text('${entry.item.name}　区間${entry.segmentNumber}',
+                maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+          TextButton(onPressed: onFix, child: const Text('この区間を直す')),
+        ]),
       );
 }

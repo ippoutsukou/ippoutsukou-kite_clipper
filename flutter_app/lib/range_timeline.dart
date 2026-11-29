@@ -1,6 +1,7 @@
 import 'dart:typed_data';
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, setEquals;
 import 'package:flutter/material.dart';
+import 'marks.dart';
 import 'timeline_frames.dart';
 
 /// 画像と暗幕・境界線を同じ24pxのトラック余白に合わせる。
@@ -12,6 +13,8 @@ class RangeTimeline extends StatelessWidget {
       required this.durationMs,
       required this.onChanged,
       this.others = const [],
+      this.otherMarks = const [],
+      this.marks = const {},
       this.compact = false});
   final List<Uint8List?> frames;
   final RangeValues values;
@@ -20,6 +23,10 @@ class RangeTimeline extends StatelessWidget {
 
   /// 選択していない区間（ミリ秒）。表示のみで操作はできない。
   final List<RangeValues> others;
+
+  /// [others] と同じ並びの印、選択中の区間の印。帯の上に色の線で出す。
+  final List<Set<SegmentMark>> otherMarks;
+  final Set<SegmentMark> marks;
   final bool compact;
 
   @override
@@ -52,7 +59,9 @@ class RangeTimeline extends StatelessWidget {
                     painter: RangeShade(
                         start: safe.start / maximum,
                         end: safe.end / maximum,
-                        others: bands))),
+                        others: bands,
+                        otherMarks: otherMarks,
+                        marks: marks))),
             SliderTheme(
                 data: SliderTheme.of(context).copyWith(
                   activeTrackColor: Colors.transparent,
@@ -78,8 +87,14 @@ class RangeTimeline extends StatelessWidget {
 
 class RangeShade extends CustomPainter {
   const RangeShade(
-      {required this.start, required this.end, this.others = const []});
+      {required this.start,
+      required this.end,
+      this.others = const [],
+      this.otherMarks = const [],
+      this.marks = const {}});
   final double start, end;
+  final List<Set<SegmentMark>> otherMarks;
+  final Set<SegmentMark> marks;
 
   /// 他区間の0〜1の位置。暗幕の上に重ねて、選択外でも見えるようにする。
   final List<RangeValues> others;
@@ -95,12 +110,25 @@ class RangeShade extends CustomPainter {
     canvas.drawRect(Rect.fromLTRB(right, top, size.width - 24, bottom), shade);
     final band = Paint()..color = const Color(0x55ffb020);
     final mark = Paint()..color = const Color(0xffffb020);
-    for (final other in others) {
+    // 印は帯の上端に色の線で出す（①赤・③青。両方なら2本）。
+    void markLines(double l, double r, Set<SegmentMark> set) {
+      var y = top;
+      for (final m in SegmentMark.values) {
+        if (!set.contains(m)) continue;
+        canvas.drawRect(Rect.fromLTRB(l, y, r, y + 4), Paint()..color = m.color);
+        y += 4;
+      }
+    }
+
+    for (var i = 0; i < others.length; i++) {
+      final other = others[i];
       final l = 24 + width * other.start;
       final r = 24 + width * other.end;
       canvas.drawRect(Rect.fromLTRB(l, top, r, bottom), band);
       canvas.drawRect(Rect.fromLTRB(l, bottom - 4, r, bottom), mark);
+      if (i < otherMarks.length) markLines(l, r, otherMarks[i]);
     }
+    markLines(left, right, marks);
     final border = Paint()
       ..color = const Color(0xff1266ff)
       ..strokeWidth = 2
@@ -121,5 +149,7 @@ class RangeShade extends CustomPainter {
   bool shouldRepaint(covariant RangeShade oldDelegate) =>
       oldDelegate.start != start ||
       oldDelegate.end != end ||
-      !listEquals(oldDelegate.others, others);
+      !listEquals(oldDelegate.others, others) ||
+      !listEquals(oldDelegate.otherMarks, otherMarks) ||
+      !setEquals(oldDelegate.marks, marks);
 }

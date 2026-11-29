@@ -248,10 +248,57 @@ class MergeFormats {
   }
 }
 
+/// 目次の1行：まとめた動画（[outputIndex] 本目）の [startMs] から、[entryIndex] 番目の区間。
+class MergeChapter {
+  const MergeChapter(
+      {required this.outputIndex,
+      required this.entryIndex,
+      required this.startMs,
+      required this.lengthMs});
+  final int outputIndex;
+  final int entryIndex;
+  final int startMs;
+  final int lengthMs;
+}
+
+/// 区間ごとの長さと、まとめた動画ごとの区間の並び（つなぐ順の位置）から目次を作る。
+List<MergeChapter> buildChapters(
+    List<int> lengthsMs, List<List<int>> outputs) {
+  final chapters = <MergeChapter>[];
+  for (var o = 0; o < outputs.length; o++) {
+    var at = 0;
+    for (final index in outputs[o]) {
+      final length = lengthsMs[index];
+      chapters.add(MergeChapter(
+          outputIndex: o, entryIndex: index, startMs: at, lengthMs: length));
+      at += length;
+    }
+  }
+  return chapters;
+}
+
+/// 目次の時刻 `m:ss`（1時間を超えたら `h:mm:ss`）。
+String chapterTime(int ms) {
+  final s = ms ~/ 1000;
+  final h = s ~/ 3600, m = (s ~/ 60) % 60, sec = s % 60;
+  String two(int v) => v.toString().padLeft(2, '0');
+  return h > 0 ? '$h:${two(m)}:${two(sec)}' : '$m:${two(sec)}';
+}
+
 /// まとめた結果。
 class MergeOutcome {
   const MergeOutcome(
-      {required this.outputs, required this.lossless, required this.elapsed});
+      {required this.outputs,
+      required this.lossless,
+      required this.elapsed,
+      this.chapters = const [],
+      this.measured = false});
+
+  /// 目次。つなぐ順の区間が、どの出力の何秒目から入っているか。
+  final List<MergeChapter> chapters;
+
+  /// 目次の時刻を、切り出した区間の実際の長さから求めたか（false なら区間の長さからの目安）。
+  final bool measured;
 
   /// 保存先（Windowsはパス）。形式ごとに分けた場合は複数になる。
   final List<String> outputs;
@@ -351,24 +398,33 @@ class MergeService {
       _checkCancelled();
       onProgress?.call(MergePhase.checking, 0, parts.length);
       final shapes = <StreamShape>[];
-      for (final part in parts) {
+      // 目次用に、切り出した区間の実際の長さを測る（高速コピーでは区間の長さとずれるため）。
+      final lengths = <int>[];
+      var measured = true;
+      for (var index = 0; index < parts.length; index++) {
         _checkCancelled();
-        shapes.add(await _probe(part));
+        shapes.add(await _probe(parts[index]));
+        final length = await _durationMs(parts[index]);
+        if (length == null) measured = false;
+        lengths.add(length ?? entries[index].lengthMs);
         onProgress?.call(MergePhase.checking, shapes.length, parts.length);
       }
       final groups = groupShapes(shapes);
       final stamp = now ?? DateTime.now();
-      MergeOutcome done(bool lossless) => MergeOutcome(
+      final all = [for (var i = 0; i < parts.length; i++) i];
+      MergeOutcome done(bool lossless, List<List<int>> order) => MergeOutcome(
           outputs: List.unmodifiable(created),
           lossless: lossless,
-          elapsed: DateTime.now().difference(started));
+          elapsed: DateTime.now().difference(started),
+          chapters: buildChapters(lengths, order),
+          measured: measured);
 
       // 3) つなぐ。形式がそろっていれば、どの方法でも無劣化の1本になる。
       if (groups.length == 1) {
         onProgress?.call(MergePhase.joining, 0, 1);
         await _join(parts, base, mergedFileName(stamp), temp, created);
         onProgress?.call(MergePhase.joining, 1, 1);
-        return done(true);
+        return done(true, [all]);
       }
       switch (mode) {
         case MergeMode.strict:
@@ -391,7 +447,7 @@ class MergeService {
           }
           onProgress?.call(
               MergePhase.joining, groups.length, groups.length);
-          return done(true);
+          return done(true, [for (final g in groups) g.indexes]);
         case MergeMode.forced:
           final formats = MergeFormats(shapes);
           if (formats.frameRateOnly) {
@@ -399,7 +455,7 @@ class MergeService {
             onProgress?.call(MergePhase.joining, 0, 1);
             await _join(parts, base, mergedFileName(stamp), temp, created);
             onProgress?.call(MergePhase.joining, 1, 1);
-            return done(true);
+            return done(true, [all]);
           }
           final blocked = formats.forcedBlocked;
           if (blocked != null) {
@@ -434,7 +490,7 @@ class MergeService {
           onProgress?.call(MergePhase.joining, 0, 1);
           await _join(encoded, base, mergedFileName(stamp), temp, created);
           onProgress?.call(MergePhase.joining, 1, 1);
-          return done(false);
+          return done(false, [all]);
       }
     } catch (_) {
       // 失敗・中止のときは、この実行で作った出力（書きかけを含む）を残さない。
@@ -578,7 +634,12 @@ class MergeService {
       return MergeOutcome(
           outputs: [uri],
           lossless: true,
-          elapsed: DateTime.now().difference(started));
+          elapsed: DateTime.now().difference(started),
+          // Androidは切り出しもネイティブ側なので、区間の長さからの目安。
+          chapters: buildChapters([for (final e in entries) e.lengthMs],
+              [
+                [for (var i = 0; i < entries.length; i++) i]
+              ]));
     } on PlatformException catch (e) {
       if (e.code == 'merge' || e.code == 'arguments') {
         throw MergeUnsupported(e.message ?? '1本にまとめられませんでした');
@@ -598,6 +659,17 @@ class MergeService {
     ]);
     if (result.exitCode != 0) throw StateError('形式を調べられませんでした：$path');
     return StreamShape.fromProbe(result.stdout as String);
+  }
+
+  /// 動画の長さ（ミリ秒）。測れなければ null。
+  Future<int?> _durationMs(String path) async {
+    final result = await _run(await exporter.ffprobePath(), [
+      '-v', 'error', '-show_entries', 'format=duration',
+      '-of', 'default=noprint_wrappers=1:nokey=1', path,
+    ]);
+    if (result.exitCode != 0) return null;
+    final seconds = double.tryParse((result.stdout as String).trim());
+    return seconds == null || seconds <= 0 ? null : (seconds * 1000).round();
   }
 
   /// 中止で止められるよう、実行中のプロセスを覚えておく。

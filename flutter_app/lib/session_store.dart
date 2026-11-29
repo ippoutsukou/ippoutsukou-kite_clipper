@@ -46,6 +46,7 @@ String encodeSession(ClipSession session,
                   'startMs': segment.startMs,
                   'endMs': segment.endMs,
                   'output': segment.output,
+                  if (!segment.included) 'included': false,
                 }
             ],
           }
@@ -121,7 +122,9 @@ ClipSegment _segment(Object? raw) {
   if (start is! int || end is! int || (output != null && output is! String)) {
     throw const FormatException('区間の記録が不正です');
   }
-  return ClipSegment(start, end)..output = output as String?;
+  return ClipSegment(start, end)
+    ..output = output as String?
+    ..included = raw['included'] != false;
 }
 
 /// アプリ専用の場所に作業記録を1つ持つ。

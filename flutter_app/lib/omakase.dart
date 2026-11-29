@@ -1,6 +1,7 @@
 import 'ai_segments.dart';
 import 'analysis_service.dart';
 import 'clip_session.dart';
+import 'marks.dart';
 
 /// おまかせモードの設定。ONの間に追加した動画を、この条件で解析して区間を入れる。
 class OmakaseSettings {
@@ -93,7 +94,8 @@ OmakaseOutcome applyOmakaseResult({
       durationMs: result.durationMs,
       timesMs: result.timesMs,
       scores: result.scores,
-      partial: partial);
+      partial: partial,
+      markScores: pickMarkScores(result.scoresByModel));
   final duration = item.durationMs ?? 0;
   final proposals = buildProposedSegments(
       timesMs: result.timesMs,

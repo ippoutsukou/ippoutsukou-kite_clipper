@@ -17,7 +17,11 @@ class BatchEntry {
 /// 一覧から保存対象を抽出する。ファイル操作は行わない。
 class BatchPlan {
   BatchPlan._(this.entries, this.skippedSaved, this.unconfirmedVideos,
-      this.noProposalVideos, this.wholeVideos, this.wholeMs);
+      this.noProposalVideos, this.wholeVideos, this.wholeMs,
+      this.uncheckedSegments);
+
+  /// 区間の一覧でチェックを外したため、対象から外した区間数。
+  final int uncheckedSegments;
   static const maxStemLength = 60;
 
   final List<BatchEntry> entries;
@@ -47,6 +51,7 @@ class BatchPlan {
     var noProposals = 0;
     var whole = 0;
     var wholeMs = 0;
+    var unchecked = 0;
     for (var i = 0; i < items.length; i++) {
       final item = items[i];
       if (item.segments.isEmpty) {
@@ -63,6 +68,10 @@ class BatchPlan {
       }
       for (var n = 0; n < item.segments.length; n++) {
         final segment = item.segments[n];
+        if (!segment.included) {
+          unchecked++;
+          continue;
+        }
         if (segment.output != null && !includeSaved) {
           skipped++;
           continue;
@@ -75,7 +84,7 @@ class BatchPlan {
       }
     }
     return BatchPlan._(List.unmodifiable(entries), skipped, unconfirmed,
-        noProposals, whole, wholeMs);
+        noProposals, whole, wholeMs, unchecked);
   }
 }
 

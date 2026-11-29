@@ -7,7 +7,11 @@ import 'clip_session.dart';
 /// 保存済みの区間も含める（つなぐ対象は「保存したか」に左右されない）。
 class MergePlan {
   MergePlan._(this.entries, this.missing, this.unconfirmedVideos,
-      this.noProposalVideos, this.wholeVideos, this.wholeMs);
+      this.noProposalVideos, this.wholeVideos, this.wholeMs,
+      this.uncheckedSegments);
+
+  /// 区間の一覧でチェックを外したため含めない区間数（[BatchPlan.uncheckedSegments]）。
+  final int uncheckedSegments;
   final List<BatchEntry> entries;
 
   /// 元動画が見つからないため外した動画。
@@ -44,7 +48,7 @@ class MergePlan {
     final plan = BatchPlan.from(available, includeSaved: true);
     return MergePlan._(plan.entries, List.unmodifiable(missing),
         plan.unconfirmedVideos, plan.noProposalVideos, plan.wholeVideos,
-        plan.wholeMs);
+        plan.wholeMs, plan.uncheckedSegments);
   }
 }
 
