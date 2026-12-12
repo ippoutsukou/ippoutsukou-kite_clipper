@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 import 'ai_segments.dart';
+import 'language.dart';
 
 /// 同梱している競技モデル（assets/models/<id>.json）。
 const sportModelIds = ['kite', 'wing', 'windsurf', 'kite_static'];
@@ -29,7 +30,9 @@ bool keyframesUsable(List<int> timesMs, int intervalMs) {
 
 /// 動画の長さと希望の間隔から、上限に収まる間隔を決める。
 int resolveIntervalMs(
-    {required int durationMs, required int wantedMs, int maxFrames = maxAnalysisFrames}) {
+    {required int durationMs,
+    required int wantedMs,
+    int maxFrames = maxAnalysisFrames}) {
   if (durationMs <= 0 || wantedMs <= 0 || maxFrames <= 0) return wantedMs;
   final frames = (durationMs / wantedMs).ceil();
   if (frames <= maxFrames) return wantedMs;
@@ -64,6 +67,7 @@ class AnalysisResult {
 
   /// モデルの読み込み（初回のみ時間がかかる）。
   final int modelMs;
+
   /// 取り出し前の下調べ（動画の長さ・キーフレーム時刻の取得）。Windowsのみ。
   final int probeMs;
   final int extractMs;
@@ -97,13 +101,14 @@ class AnalysisResult {
     final times = (map['timesMs'] as List?) ?? const [];
     final raw = (map['scores'] as List?) ?? const [];
     if (raw.length != modelIds.length) {
-      throw const FormatException('解析結果のモデル数が一致しません');
+      throw FormatException(
+          tr('解析結果のモデル数が一致しません', 'Unexpected number of models'));
     }
     final byModel = <String, List<double>>{};
     for (var i = 0; i < modelIds.length; i++) {
       final column = (raw[i] as List?) ?? const [];
       if (column.length != times.length) {
-        throw const FormatException('解析結果の件数が一致しません');
+        throw FormatException(tr('解析結果の件数が一致しません', 'Unexpected result count'));
       }
       byModel[modelIds[i]] = [for (final v in column) (v as num).toDouble()];
     }
@@ -153,7 +158,8 @@ class AnalysisService {
           onProgress: onProgress);
     }
     if (!Platform.isAndroid) {
-      throw UnsupportedError('この環境ではAI解析に対応していません');
+      throw UnsupportedError(tr(
+          'この環境ではAI解析に対応していません', 'AI analysis is unavailable on this device'));
     }
     if (onProgress != null) {
       channel.setMethodCallHandler((call) async {
@@ -175,7 +181,8 @@ class AnalysisService {
         'coefs': [for (final m in models) m.coefficients],
         'intercepts': [for (final m in models) m.intercept],
       });
-      if (result == null) throw StateError('解析結果を受け取れませんでした');
+      if (result == null)
+        throw StateError(tr('解析結果を受け取れませんでした', 'No analysis results received'));
       return AnalysisResult.fromMap(result, [for (final m in models) m.id]);
     } finally {
       channel.setMethodCallHandler(null);
@@ -204,7 +211,8 @@ class AnalysisService {
     _cancelRequested = false;
     final started = DateTime.now();
     final durationMs = await _probeDurationMs(source);
-    if (durationMs <= 0) throw StateError('動画の長さを取得できませんでした');
+    if (durationMs <= 0)
+      throw StateError(tr('動画の長さを取得できませんでした', 'Could not read video duration'));
     final keyframes = await _probeKeyframeTimesMs(source);
     final probeMs = DateTime.now().difference(started).inMilliseconds;
     // キーフレームを取得できない動画や、間隔が粗すぎる動画では、
@@ -241,15 +249,22 @@ class AnalysisService {
       // 1) 取り出し：採点を挟まずに一気に書き出す。
       final extractStart = DateTime.now();
       final process = await Process.start(await _ffmpeg(), [
-        '-v', 'error', '-nostdin',
+        '-v',
+        'error',
+        '-nostdin',
         if (useKeyframes) ...['-skip_frame', 'nokey'],
-        '-i', source,
+        '-i',
+        source,
         if (useKeyframes) ...['-fps_mode', 'passthrough'],
         '-vf',
         useKeyframes
             ? filter
             : 'fps=${(1000 / intervalMs).toStringAsFixed(6)},$filter',
-        '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1',
+        '-pix_fmt',
+        'rgb24',
+        '-f',
+        'rawvideo',
+        'pipe:1',
       ]);
       final errors = process.stderr.drain<void>();
       // 書き出した大きさから取り出しの進捗を出す。中止もここで受ける。
@@ -300,7 +315,8 @@ class AnalysisService {
           inferMs += DateTime.now().difference(inferStart).inMilliseconds;
           if (embedding == null ||
               embedding.length != SportModel.embeddingSize) {
-            throw StateError('CLIPの結果を受け取れませんでした');
+            throw StateError(
+                tr('CLIPの結果を受け取れませんでした', 'No CLIP results received'));
           }
           timesMs.add(time);
           for (final m in models) {
@@ -338,27 +354,41 @@ class AnalysisService {
   /// 従来のフレーム方式は4K映像をデコードし、取り出しと同程度（6分の動画で約100秒）かかっていた。
   /// パケットから取得できない動画では従来方式に戻す。
   Future<List<int>> _probeKeyframeTimesMs(String source) async {
-    final fromPackets = await _probeTimesMs(source, [
-      '-show_entries', 'packet=pts_time,flags',
-    ], keyOnly: true);
+    final fromPackets = await _probeTimesMs(
+        source,
+        [
+          '-show_entries',
+          'packet=pts_time,flags',
+        ],
+        keyOnly: true);
     if (fromPackets.length >= 2) return fromPackets;
     return _probeTimesMs(source, [
-      '-skip_frame', 'nokey', '-show_entries', 'frame=pts_time',
+      '-skip_frame',
+      'nokey',
+      '-show_entries',
+      'frame=pts_time',
     ]);
   }
 
   Future<List<int>> _probeTimesMs(String source, List<String> entries,
       {bool keyOnly = false}) async {
     final result = await Process.run(await _tool('ffprobe'), [
-      '-v', 'error', '-select_streams', 'v:0', ...entries,
-      '-of', 'csv=p=0', source,
+      '-v',
+      'error',
+      '-select_streams',
+      'v:0',
+      ...entries,
+      '-of',
+      'csv=p=0',
+      source,
     ]);
     final times = <int>[];
     for (final line in (result.stdout as String).split('\n')) {
       // 動画によっては "0.966667," のように区切りが付いて出力される。
       final fields = line.trim().split(',');
       // パケットの flags はキーフレームなら先頭が K（例 "K__"）。
-      if (keyOnly && (fields.length < 2 || !fields[1].startsWith('K'))) continue;
+      if (keyOnly && (fields.length < 2 || !fields[1].startsWith('K')))
+        continue;
       final seconds = double.tryParse(fields.first.trim());
       if (seconds != null && seconds >= 0) times.add((seconds * 1000).round());
     }
@@ -368,8 +398,13 @@ class AnalysisService {
 
   Future<int> _probeDurationMs(String source) async {
     final result = await Process.run(await _tool('ffprobe'), [
-      '-v', 'error', '-show_entries', 'format=duration',
-      '-of', 'default=nw=1:nk=1', source,
+      '-v',
+      'error',
+      '-show_entries',
+      'format=duration',
+      '-of',
+      'default=nw=1:nk=1',
+      source,
     ]);
     final seconds = double.tryParse((result.stdout as String).trim());
     return seconds == null ? 0 : (seconds * 1000).round();

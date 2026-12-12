@@ -7,75 +7,117 @@ import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
-import 'export_service.dart';
-import 'editor_viewport.dart';
-import 'editor_controls.dart';
-import 'timeline_frames.dart';
-import 'preview_readiness.dart';
-import 'range_timeline.dart';
-import 'time_entry.dart';
-import 'clip_session.dart';
-import 'clip_list.dart';
-import 'segment_chips.dart';
+import 'ai_segments.dart';
+import 'analysis_dialogs.dart';
+import 'analysis_service.dart';
+import 'batch_dialogs.dart';
 import 'batch_plan.dart';
 import 'batch_runner.dart';
-import 'batch_dialogs.dart';
-import 'session_store.dart';
-import 'ai_segments.dart';
-import 'analysis_service.dart';
-import 'analysis_dialogs.dart';
-import 'video_picker.dart';
-import 'omakase.dart';
+import 'clip_list.dart';
+import 'clip_session.dart';
+import 'editor_controls.dart';
+import 'editor_viewport.dart';
+import 'export_service.dart';
+import 'guide.dart';
+import 'language.dart';
+import 'marks.dart';
+import 'merge_dialogs.dart';
 import 'merge_plan.dart';
 import 'merge_service.dart';
-import 'merge_dialogs.dart';
-import 'marks.dart';
+import 'omakase.dart';
+import 'preview_readiness.dart';
+import 'range_timeline.dart';
+import 'save_actions.dart';
+import 'segment_chips.dart';
 import 'segment_list.dart';
+import 'session_store.dart';
+import 'time_entry.dart';
+import 'timeline_frames.dart';
+import 'video_picker.dart';
 
 /// ビルド時に --dart-define=BUILD_LABEL=... で埋め込む。未指定なら dev。
 const buildLabel = String.fromEnvironment('BUILD_LABEL', defaultValue: 'dev');
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
+  try {
+    final store = await SessionStore.open();
+    if (store != null) {
+      language.value = await LanguageSettings(store.directory).read();
+    }
+  } catch (_) {
+    // 設定領域を開けない場合も、自動判定で起動する。
+  }
   runApp(const KiteApp());
 }
 
-class KiteApp extends StatelessWidget {
+class KiteApp extends StatefulWidget {
   const KiteApp({super.key});
   @override
-  Widget build(BuildContext context) => MaterialApp(
-        title: 'Kite Clipper',
-        debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff1266ed)),
-          scaffoldBackgroundColor: const Color(0xfff5f7fa),
-          fontFamily: 'Yu Gothic UI',
-          sliderTheme: const SliderThemeData(
-            activeTrackColor: Color(0xff1266ed),
-            inactiveTrackColor: Color(0xffdce5f1),
-            thumbColor: Color(0xff1266ed),
-            rangeThumbShape: RoundRangeSliderThumbShape(enabledThumbRadius: 8),
-            trackHeight: 3,
-          ),
-          outlinedButtonTheme: OutlinedButtonThemeData(
-            style: OutlinedButton.styleFrom(
-              backgroundColor: Colors.white,
-              minimumSize: const Size(48, 44),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(6)),
+  State<KiteApp> createState() => _KiteAppState();
+}
+
+class _KiteAppState extends State<KiteApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeLocales(List<Locale>? locales) {
+    if (language.value == Language.automatic) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<Language>(
+        valueListenable: language,
+        builder: (context, choice, _) {
+          displayLanguage = resolveLanguage(
+              choice, WidgetsBinding.instance.platformDispatcher.locale);
+          return MaterialApp(
+            title: 'Kite Clipper',
+            debugShowCheckedModeBanner: false,
+            theme: ThemeData(
+              colorScheme:
+                  ColorScheme.fromSeed(seedColor: const Color(0xff1266ed)),
+              scaffoldBackgroundColor: const Color(0xfff5f7fa),
+              fontFamily: 'Yu Gothic UI',
+              sliderTheme: const SliderThemeData(
+                activeTrackColor: Color(0xff1266ed),
+                inactiveTrackColor: Color(0xffdce5f1),
+                thumbColor: Color(0xff1266ed),
+                rangeThumbShape:
+                    RoundRangeSliderThumbShape(enabledThumbRadius: 8),
+                trackHeight: 3,
+              ),
+              outlinedButtonTheme: OutlinedButtonThemeData(
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  minimumSize: const Size(48, 44),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(6)),
+                ),
+              ),
+              filledButtonTheme: FilledButtonThemeData(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xff0766f7),
+                  minimumSize: const Size(48, 44),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(6)),
+                ),
+              ),
             ),
-          ),
-          filledButtonTheme: FilledButtonThemeData(
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xff0766f7),
-              minimumSize: const Size(48, 44),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(6)),
-            ),
-          ),
-        ),
-        home: const Workspace(),
+            home: Workspace(),
+          );
+        },
       );
 }
 
@@ -158,7 +200,8 @@ class _WorkspaceState extends State<Workspace> {
       if (!mounted || busy || loading) return;
       await player.playOrPause();
     } catch (_) {
-      if (mounted) setState(() => error = '再生操作を完了できませんでした。');
+      if (mounted)
+        setState(() => error = tr('再生操作を完了できませんでした。', 'Playback failed.'));
     }
   }
 
@@ -168,7 +211,9 @@ class _WorkspaceState extends State<Workspace> {
       await player.setVolume(next ? 0 : 100);
       if (mounted) setState(() => muted = next);
     } catch (_) {
-      if (mounted) setState(() => error = '音声を切り替えられませんでした。');
+      if (mounted)
+        setState(
+            () => error = tr('音声を切り替えられませんでした。', 'Could not change audio.'));
     }
   }
 
@@ -186,7 +231,9 @@ class _WorkspaceState extends State<Workspace> {
         await player.seek(Duration(milliseconds: target));
       }
     } catch (_) {
-      if (mounted) setState(() => error = 'プレビュー位置を変更できませんでした。');
+      if (mounted)
+        setState(() => error =
+            tr('プレビュー位置を変更できませんでした。', 'Could not seek in the preview.'));
     } finally {
       seekTask = null;
     }
@@ -212,8 +259,8 @@ class _WorkspaceState extends State<Workspace> {
   }
 
   /// 選択中の区間の印。範囲を動かしている最中も追えるよう、画面の範囲から求める。
-  Set<SegmentMark> activeMarks(ClipItem item) => segmentMarks(item.analysis,
-      range.start.round(), range.end.round(), markThresholds);
+  Set<SegmentMark> activeMarks(ClipItem item) => segmentMarks(
+      item.analysis, range.start.round(), range.end.round(), markThresholds);
 
   /// 区間の印（①③）。解析結果に残した点数と、印のモデルのしきい値から決める。
   Set<SegmentMark> marksOf(ClipItem item, ClipSegment segment) => segmentMarks(
@@ -244,8 +291,8 @@ class _WorkspaceState extends State<Workspace> {
   void scheduleSave() {
     if (sessionStore == null) return;
     saveTimer?.cancel();
-    saveTimer = Timer(
-        const Duration(milliseconds: 500), () => unawaited(flushSave()));
+    saveTimer =
+        Timer(const Duration(milliseconds: 500), () => unawaited(flushSave()));
   }
 
   Future<void> flushSave() {
@@ -255,14 +302,14 @@ class _WorkspaceState extends State<Workspace> {
     if (store == null) return Future<void>.value();
     if (mounted) rememberActive();
     // 書き込みを直列にし、後から始めた保存が常に最新の状態を書く。
-    final next =
-        (saving ?? Future<void>.value())
-            .then((_) => store.save(session, omakase: omakase));
+    final next = (saving ?? Future<void>.value())
+        .then((_) => store.save(session, omakase: omakase));
     saving = next.catchError((Object _) {
       if (mounted && !saveFailureShown) {
         saveFailureShown = true;
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('作業内容を記録できませんでした。次回起動時に復元されない場合があります。')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(tr('作業内容を記録できませんでした。次回起動時に復元されない場合があります。',
+                'Could not save your session. Your changes may be lost on restart.'))));
       }
     });
     return saving!;
@@ -281,7 +328,8 @@ class _WorkspaceState extends State<Workspace> {
       final notes = [
         if (restored.warning != null) restored.warning!,
         if (restored.skipped > 0)
-          '読み込めなかった動画${restored.skipped}本は一覧に含めていません。',
+          tr('読み込めなかった動画${restored.skipped}本は一覧に含めていません。',
+              'Videos skipped because they could not be loaded: ${restored.skipped}.'),
       ];
       if (notes.isNotEmpty) {
         ScaffoldMessenger.of(context)
@@ -317,8 +365,9 @@ class _WorkspaceState extends State<Workspace> {
       // 読めない理由が分からないまま前回の記録を上書きしないよう、今回は記録しない。
       sessionStore = null;
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('前回の作業を読み込めませんでした。今回の作業内容は記録されません。')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(tr('前回の作業を読み込めませんでした。今回の作業内容は記録されません。',
+                'Could not restore your session. This session will not be saved.'))));
       }
     } finally {
       if (mounted) setState(() => loading = false);
@@ -339,8 +388,8 @@ class _WorkspaceState extends State<Workspace> {
         await openClip(added.first);
     } catch (_) {
       if (mounted)
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('動画を追加できませんでした。')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(tr('動画を追加できませんでした。', 'Could not add videos.'))));
     } finally {
       if (mounted) setState(() => loading = false);
     }
@@ -430,7 +479,8 @@ class _WorkspaceState extends State<Workspace> {
       mediaError = player.stream.error.listen((_) {
         if (current())
           setState(() {
-            error = '再生できません。別の動画形式で試してください。';
+            error = tr('再生できません。別の動画形式で試してください。',
+                'Cannot play this video. Try a different format.');
             rememberActive();
           });
       });
@@ -460,7 +510,8 @@ class _WorkspaceState extends State<Workspace> {
         setState(() {
           source = item.path;
           durationMs = 0;
-          error = '動画を読み込めませんでした。一覧から別の動画を選ぶか、同じ項目を選んで再試行してください。';
+          error = tr('動画を読み込めませんでした。一覧から別の動画を選ぶか、同じ項目を選んで再試行してください。',
+              'Could not load the video. Select it again to retry or choose another video.');
           rememberActive();
         });
     } finally {
@@ -518,42 +569,46 @@ class _WorkspaceState extends State<Workspace> {
 
   /// 動画を一覧から外す（1本でも複数でも同じ流れ）。元動画・保存済みファイルは消さない。
   Future<void> removeClips(List<ClipItem> requested) async {
-    List<ClipItem> targets() =>
-        [for (final item in requested) if (session.items.contains(item)) item];
+    List<ClipItem> targets() => [
+          for (final item in requested)
+            if (session.items.contains(item)) item
+        ];
     if (busy || loading || targets().isEmpty) return;
     final shown = targets();
     const namesShown = 5;
     final names = [
       for (final item in shown.take(namesShown)) item.name,
-      if (shown.length > namesShown) 'ほか${shown.length - namesShown}本',
+      if (shown.length > namesShown)
+        tr('ほか${shown.length - namesShown}本',
+            'and ${shown.length - namesShown} more'),
     ].join('\n');
     final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
               title: Text(shown.length == 1
-                  ? '一覧から外しますか？'
-                  : '${shown.length}本を一覧から外しますか？'),
+                  ? tr('一覧から外しますか？', 'Remove from list?')
+                  : tr('${shown.length}本を一覧から外しますか？',
+                      'Remove ${shown.length} videos from the list?')),
               content: SingleChildScrollView(
-                  child: Text(
-                      '$names\n\n${shown.length == 1 ? 'この動画' : 'これらの動画'}の編集範囲は一覧から失われます。元動画と保存済みファイルは削除しません。')),
+                  child: Text(tr(
+                      '$names\n\n${shown.length == 1 ? 'この動画' : 'これらの動画'}の編集範囲は一覧から失われます。元動画と保存済みファイルは削除しません。',
+                      '$names\n\nEditing ranges will be lost. Original videos and saved files are preserved.'))),
               actions: [
                 TextButton(
                     onPressed: () => Navigator.pop(context, false),
-                    child: const Text('キャンセル')),
+                    child: Text(tr('キャンセル', 'Cancel'))),
                 FilledButton(
                     onPressed: () => Navigator.pop(context, true),
                     child: Text(shown.length == 1
-                        ? '一覧から外す'
-                        : '${shown.length}本を外す')),
+                        ? tr('一覧から外す', 'Remove from List')
+                        : tr('${shown.length}本を外す',
+                            'Remove ${shown.length} videos'))),
               ],
             ));
     // 確認中に一覧が変わっていても、残っている動画だけを外す。
     final removing = targets();
-    if (!mounted ||
-        confirmed != true ||
-        busy ||
-        loading ||
-        removing.isEmpty) return;
+    if (!mounted || confirmed != true || busy || loading || removing.isEmpty)
+      return;
     rememberActive();
     final active = session.active;
     if (active == null || !removing.contains(active)) {
@@ -594,16 +649,20 @@ class _WorkspaceState extends State<Workspace> {
           });
         }
       } catch (_) {
-        if (mounted) setState(() => error = '動画を停止できなかったため、一覧の変更を完了できませんでした。');
+        if (mounted)
+          setState(() => error = tr('動画を停止できなかったため、一覧の変更を完了できませんでした。',
+              'Could not stop playback to update the list.'));
       } finally {
         if (mounted) setState(() => loading = false);
       }
     }
-    final removed = removing.where((item) => !session.items.contains(item)).length;
+    final removed =
+        removing.where((item) => !session.items.contains(item)).length;
     if (mounted && removed > 0) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(
-              '${removing.length == 1 ? '' : '$removed本を'}一覧から外しました。元動画・保存済みファイルはそのままです。')));
+          content: Text(tr(
+              '${removing.length == 1 ? '' : '$removed本を'}一覧から外しました。元動画・保存済みファイルはそのままです。',
+              'Removed $removed from the list. Original videos and saved files are preserved.'))));
     }
   }
 
@@ -617,7 +676,8 @@ class _WorkspaceState extends State<Workspace> {
     try {
       String? directory;
       if (Platform.isWindows) {
-        directory = await getDirectoryPath(confirmButtonText: 'ここに保存');
+        directory =
+            await getDirectoryPath(confirmButtonText: tr('ここに保存', 'Save Here'));
         if (directory == null) return;
       }
       await player.pause();
@@ -629,7 +689,9 @@ class _WorkspaceState extends State<Workspace> {
       );
       if (mounted && result != null) setState(() => output = result);
     } catch (e) {
-      if (mounted) setState(() => error = '保存できませんでした: $e');
+      if (mounted)
+        setState(() => error =
+            tr('保存できませんでした: $e', 'Export failed: ${describeBatchError(e)}'));
     } finally {
       if (mounted)
         setState(() {
@@ -645,8 +707,9 @@ class _WorkspaceState extends State<Workspace> {
     final item = editing;
     if (busy || loading || item == null) return;
     if (!AnalysisService.supported) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('AI解析は現在 Android のみ対応しています。')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(tr('この端末ではAI解析を利用できません。',
+              'AI analysis is unavailable on this device.'))));
       return;
     }
     // 印（①③）を入れる前の版で解析した結果は、印の点数がないので使い回さない。
@@ -657,14 +720,23 @@ class _WorkspaceState extends State<Workspace> {
             markThresholds.isNotEmpty
         ? null
         : stored;
+    final trickId = SegmentMark.trick.modelId;
+    final savedHasTricks = saved != null &&
+        saved.markScores[trickId]?.length == saved.timesMs.length;
+    final trickThreshold = markThresholds[SegmentMark.trick];
     final request = await showDialog<AnalysisRequest>(
         context: context,
         builder: (_) => AnalysisStartDialog(
+            allowTricks: trickThreshold != null,
+            savedHasTricks: savedHasTricks,
             sportId: saved?.sportId ?? sportId,
-            savedSportId: saved != null && !saved.partial ? saved.sportId : null,
+            savedSportId:
+                saved != null && !saved.partial ? saved.sportId : null,
             savedIntervalMs:
                 saved != null && !saved.partial ? saved.intervalMs : null));
-    if (!mounted || request == null || busy || loading || editing != item) return;
+    if (!mounted || request == null || busy || loading || editing != item)
+      return;
+    final useTricks = request.useTricks;
     setState(() {
       sportId = request.sportId;
       busy = true;
@@ -689,6 +761,7 @@ class _WorkspaceState extends State<Workspace> {
           ? [for (final m in await loadMarkModels()) m.model]
           : <SportModel>[];
       final reusable = saved != null &&
+          (!useTricks || savedHasTricks) &&
           !request.reanalyze &&
           saved.matches(
               sportId: request.sportId,
@@ -748,7 +821,8 @@ class _WorkspaceState extends State<Workspace> {
             markScores: pickMarkScores(result.scoresByModel));
       }
     } catch (e) {
-      error = 'AI解析に失敗しました：${describeBatchError(e)}';
+      error = tr('AI解析に失敗しました：${describeBatchError(e)}',
+          'Analysis failed: ${describeBatchError(e)}');
     } finally {
       if (mounted) {
         if (dialogOpen) Navigator.of(context, rootNavigator: true).pop();
@@ -767,26 +841,30 @@ class _WorkspaceState extends State<Workspace> {
       }
     }
     if (!mounted || result == null || model == null) return;
-    final proposals = buildProposedSegments(
-        timesMs: result.timesMs,
-        scores: result.scores,
-        model: model,
-        durationMs: result.durationMs);
+    final proposalDuration = proposalDurationMs(item, result.durationMs);
+    final proposals = request.proposalsFor(
+        result, model, proposalDuration, trickThreshold);
+    if (proposals == null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(tr('トリックの判定結果がありません。解析し直してください。',
+              'Trick scores are missing. Please analyze again.'))));
+      return;
+    }
     // 最後まで解析して0個なら、全長のまま保存・結合されないよう対象から外す（おまかせと同じ）。
-    if (session.items.contains(item)) {
-      setState(() => item.noProposals = proposals.isEmpty &&
-          !(result!.cancelled || result.truncated));
+    if (!useTricks && session.items.contains(item)) {
+      setState(() => item.noProposals =
+          proposals.isEmpty && !(result!.cancelled || result.truncated));
     }
     // 他の競技モデルでいくつ提案できたかを数える（採点済みの点数を使うだけなので軽い）。
     final otherCounts = <String, int>{};
-    for (final other in models) {
+    for (final other in useTricks ? const <SportModel>[] : models) {
       final otherScores = result.scoresByModel[other.id];
       if (other.id == model.id || otherScores == null) continue;
       otherCounts[other.id] = buildProposedSegments(
               timesMs: result.timesMs,
               scores: otherScores,
               model: other,
-              durationMs: result.durationMs)
+              durationMs: proposalDuration)
           .length;
     }
     await showDialog<void>(
@@ -794,6 +872,7 @@ class _WorkspaceState extends State<Workspace> {
         builder: (_) => AnalysisResultDialog(
             result: result!,
             segments: proposals,
+            useTricks: useTricks,
             sportId: request.sportId,
             fromSaved: fromSaved,
             otherCounts: otherCounts,
@@ -813,21 +892,29 @@ class _WorkspaceState extends State<Workspace> {
     if (busy || loading) return;
     if (omakase.enabled) {
       setState(() => omakase = OmakaseSettings(
-          sportId: omakase.sportId, intervalMs: omakase.intervalMs));
+          sportId: omakase.sportId, intervalMs: omakase.intervalMs,
+          useTricks: omakase.useTricks));
       return;
     }
     final request = await showDialog<AnalysisRequest>(
         context: context,
-        builder: (_) => AnalysisStartDialog(
-            sportId: omakase.sportId,
-            intervalMs: omakase.intervalMs,
-            title: 'おまかせモード',
-            confirmLabel: 'ONにする',
-            note: 'ONの間に「動画を追加…」で追加した動画を、この条件で1本ずつ解析して区間を入れます。'
-                '保存はしません。すでに一覧にある動画は対象外です。'));
+        builder: (_) => AnalysisStartDialog.omakase(omakase));
     if (!mounted || request == null) return;
+    if (request.useTricks) {
+      final marks = await loadMarkModels();
+      if (!mounted) return;
+      if (!marks.any((m) => m.mark == SegmentMark.trick)) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(
+            'トリック特化モデルを読み込めないため、ONにできません。',
+            'Cannot enable Auto Mode. The trick model is unavailable.'))));
+        return;
+      }
+    }
     setState(() => omakase = OmakaseSettings(
-        enabled: true, sportId: request.sportId, intervalMs: request.intervalMs));
+        enabled: true,
+        useTricks: request.useTricks,
+        sportId: request.sportId,
+        intervalMs: request.intervalMs));
   }
 
   /// おまかせ：追加した動画を1本ずつ解析し、提案区間を入れる。保存はしない。
@@ -854,8 +941,18 @@ class _WorkspaceState extends State<Workspace> {
       final model = models.firstWhere((m) => m.id == settings.sportId,
           orElse: () => models.first);
       final marks = marksSupported(settings.sportId)
-          ? [for (final m in await loadMarkModels()) m.model]
-          : <SportModel>[];
+          ? await loadMarkModels()
+          : const <MarkModel>[];
+      final trickThreshold = marks
+          .where((m) => m.mark == SegmentMark.trick).firstOrNull?.threshold;
+      if (settings.useTricks && trickThreshold == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(
+              'トリック特化モデルを読み込めません。区間は追加していません。',
+              'Trick model unavailable. No clips were added.'))));
+        }
+        return;
+      }
       await stopPlaybackForAnalysis();
       stopped = true;
       if (!mounted) return;
@@ -880,7 +977,8 @@ class _WorkspaceState extends State<Workspace> {
           outcomes.add(OmakaseOutcome(item.name, OmakaseStatus.skipped));
           continue;
         }
-        heading.value = 'おまかせ ${index + 1}/${targets.length}本目：${item.name}';
+        heading.value = tr('おまかせ ${index + 1}/${targets.length}本目：${item.name}',
+            'Auto Mode ${index + 1}/${targets.length}: ${item.name}');
         progress.value = const [0, 0];
         try {
           final interval = resolveIntervalMs(
@@ -891,7 +989,7 @@ class _WorkspaceState extends State<Workspace> {
               others: [
                 for (final m in models)
                   if (m.id != model.id) m,
-                ...marks,
+                for (final mark in marks) mark.model,
               ],
               intervalMs: interval,
               onProgress: (done, total) => progress.value = [done, total]);
@@ -901,6 +999,8 @@ class _WorkspaceState extends State<Workspace> {
               result: result,
               model: model,
               sportId: settings.sportId,
+              useTricks: settings.useTricks,
+              trickThreshold: trickThreshold,
               intervalMs: interval);
           outcomes.add(outcome);
           if (outcome.status == OmakaseStatus.added) withSegments.add(item);
@@ -911,7 +1011,8 @@ class _WorkspaceState extends State<Workspace> {
         }
       }
     } catch (e) {
-      error = 'おまかせを開始できませんでした：${describeBatchError(e)}';
+      error = tr('おまかせを開始できませんでした：${describeBatchError(e)}',
+          'Could not start Auto Mode: ${describeBatchError(e)}');
     } finally {
       if (mounted) {
         if (dialogOpen) Navigator.of(context, rootNavigator: true).pop();
@@ -939,7 +1040,8 @@ class _WorkspaceState extends State<Workspace> {
     await showDialog<void>(
         context: context,
         builder: (_) =>
-            OmakaseResultDialog(sportId: settings.sportId, outcomes: outcomes));
+            OmakaseResultDialog(sportId: settings.sportId,
+                useTricks: settings.useTricks, outcomes: outcomes));
   }
 
   /// 開いている動画の区間を外から変えたとき、画面の範囲を合わせる。
@@ -955,18 +1057,33 @@ class _WorkspaceState extends State<Workspace> {
 
   /// 提案区間を一覧へ反映する。触っていない初期区間は置き換える。
   void applyProposals(ClipItem item, List<ProposedSegment> proposals) {
-    if (busy || loading || !identical(editing, item) || proposals.isEmpty) return;
+    if (busy || loading || !identical(editing, item) || proposals.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(tr('区間を追加できません。動画を開き直して再度お試しください。',
+              'Could not add clips. Reopen the video and try again.'))));
+      return;
+    }
     rememberActive();
-    final applied = applyProposedSegments(item, proposals);
-    setState(() {});
+    final AppliedSegments applied;
+    try {
+      applied = applyProposedSegments(item, proposals);
+    } on ArgumentError {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(tr('動画内に0.1秒以上収まらない提案があるため、追加できませんでした。',
+              'No clips added. A suggestion has less than 0.1 s within the video.'))));
+      return;
+    }
     showSegment(item);
     final notes = [
-      '${applied.added}個の区間を追加しました',
-      if (applied.replaced) '最初からあった区間は置き換えました',
-      if (applied.skipped > 0) '${applied.skipped}個は上限のため追加していません',
+      tr('${applied.added}個の区間を追加しました', 'Clips added: ${applied.added}'),
+      if (applied.replaced)
+        tr('最初からあった区間は置き換えました', 'Replaced the original range'),
+      if (applied.skipped > 0)
+        tr('${applied.skipped}個は上限のため追加していません',
+            'Skipped due to the clip limit: ${applied.skipped}'),
     ];
     ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(notes.join('。'))));
+        .showSnackBar(SnackBar(content: Text(notes.join(tr('。', '. ')))));
   }
 
   /// 複数の区間を順につないで1本にする。元動画・既存の保存ファイルは変更しない。
@@ -976,8 +1093,11 @@ class _WorkspaceState extends State<Workspace> {
     final plan = MergePlan.from(session.items);
     if (!plan.canMerge) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('つなぐには区間が2個以上必要です。'
-              '${plan.noProposalVideos > 0 ? 'AIの提案がなかった動画${plan.noProposalVideos}本は対象外です。' : ''}')));
+          content: Text(tr(
+              'つなぐには区間が2個以上必要です。'
+                  '${plan.noProposalVideos > 0 ? 'AIの提案がなかった動画${plan.noProposalVideos}本は対象外です。' : ''}',
+              'Select at least two clips to merge.'
+                  '${plan.noProposalVideos > 0 ? ' Videos without suggestions excluded: ${plan.noProposalVideos}.' : ''}'))));
       return;
     }
     // Windowsは先に元動画の形式を調べ、違いがあればつなぎ方を選んでもらう。
@@ -990,11 +1110,13 @@ class _WorkspaceState extends State<Workspace> {
     if (!mounted || mode == null || busy || loading) return;
     String? directory;
     if (Platform.isWindows) {
-      directory = await getDirectoryPath(confirmButtonText: 'ここに保存');
+      directory =
+          await getDirectoryPath(confirmButtonText: tr('ここに保存', 'Save Here'));
       if (!mounted || directory == null) return;
     } else if (!Platform.isAndroid) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('この環境ではまだ1本にまとめられません。')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(tr('この環境ではまだ1本にまとめられません。',
+              'Merging is unavailable on this device.'))));
       return;
     }
     setState(() {
@@ -1082,8 +1204,9 @@ class _WorkspaceState extends State<Workspace> {
       return;
     }
     if (cancelled || outcome == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('1本にまとめる処理を中止しました。ファイルは作っていません。')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(tr('1本にまとめる処理を中止しました。ファイルは作っていません。',
+              'Merge cancelled. No file created.'))));
       return;
     }
     final done = outcome;
@@ -1114,7 +1237,8 @@ class _WorkspaceState extends State<Workspace> {
             marks: marks,
             chapterFiles: chapterFiles,
             chapterError: chapterError));
-    if (!mounted || fix == null || fix < 0 || fix >= plan.entries.length) return;
+    if (!mounted || fix == null || fix < 0 || fix >= plan.entries.length)
+      return;
     final entry = plan.entries[fix];
     final index = entry.item.segments.indexOf(entry.segment);
     if (index >= 0) await openSegment(entry.item, index);
@@ -1129,7 +1253,8 @@ class _WorkspaceState extends State<Workspace> {
   /// つなぐには区間が2個以上必要（元動画の有無は実行時に確かめる）。
   bool get canMerge =>
       mergeSupported &&
-      session.items.fold<int>(0, (sum, item) => sum + item.segments.length) >= 2;
+      session.items.fold<int>(0, (sum, item) => sum + item.segments.length) >=
+          2;
 
   /// 全動画の全区間を、選んだフォルダへ1件ずつ保存する。
   Future<void> saveAll() async {
@@ -1144,7 +1269,7 @@ class _WorkspaceState extends State<Workspace> {
     setState(() {
       busy = true;
       error = null;
-      batchProgress = '保存先を選んでいます…';
+      batchProgress = tr('保存先を選んでいます…', 'Choosing destination…');
       batchFraction = null;
     });
     BatchFolder? folder;
@@ -1154,13 +1279,15 @@ class _WorkspaceState extends State<Workspace> {
       if (Platform.isAndroid) {
         folder = await service.pickAndroidBatchFolder(now);
       } else {
-        final parent = await getDirectoryPath(confirmButtonText: 'ここに保存');
+        final parent =
+            await getDirectoryPath(confirmButtonText: tr('ここに保存', 'Save Here'));
         if (parent != null) {
           folder = await service.createBatchFolder(parent, now);
         }
       }
     } catch (e) {
-      error = '保存先フォルダを用意できませんでした：${describeBatchError(e)}';
+      error = tr('保存先フォルダを用意できませんでした：${describeBatchError(e)}',
+          'Could not prepare destination: ${describeBatchError(e)}');
     }
     if (!mounted) return;
     if (folder == null) {
@@ -1181,7 +1308,7 @@ class _WorkspaceState extends State<Workspace> {
         entry.item.durationMs!));
     setState(() {
       batchRunner = runner;
-      batchProgress = '保存を始めています…';
+      batchProgress = tr('保存を始めています…', 'Starting export…');
       batchFraction = 0;
     });
     try {
@@ -1194,8 +1321,9 @@ class _WorkspaceState extends State<Workspace> {
       summary = await runner.run(plan, onStart: (index, entry) {
         if (!mounted || runner.cancelRequested) return;
         setState(() {
-          batchProgress =
-              '${index + 1} / $total 件目を保存中：${entry.item.name} 区間${entry.segmentNumber}';
+          batchProgress = tr(
+              '${index + 1} / $total 件目を保存中：${entry.item.name} 区間${entry.segmentNumber}',
+              'Saving ${index + 1} of $total: ${entry.item.name} clip ${entry.segmentNumber}');
           batchFraction = index / total;
         });
       }, onResult: (result) {
@@ -1210,7 +1338,8 @@ class _WorkspaceState extends State<Workspace> {
         });
       });
     } catch (e) {
-      error = '一括保存を完了できませんでした：${describeBatchError(e)}';
+      error = tr('一括保存を完了できませんでした：${describeBatchError(e)}',
+          'Export failed: ${describeBatchError(e)}');
     } finally {
       unawaited(service.keepScreenOn(false).catchError((_) {}));
       if (mounted) {
@@ -1237,7 +1366,8 @@ class _WorkspaceState extends State<Workspace> {
     final runner = batchRunner;
     if (runner == null || !runner.running) return;
     runner.cancel();
-    setState(() => batchProgress = '中止しています…（保存中の1件が終わるまで待っています）');
+    setState(() => batchProgress =
+        tr('中止しています…（保存中の1件が終わるまで待っています）', 'Stopping after the current clip…'));
   }
 
   String time(double ms) {
@@ -1293,24 +1423,27 @@ class _WorkspaceState extends State<Workspace> {
             ),
           ),
           const SizedBox(height: 8),
-          Row(
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               const Icon(Icons.content_cut, size: 18),
               const SizedBox(width: 8),
-              const Text('保存する範囲',
+              Text(tr('保存する範囲', 'Clip range'),
                   style: TextStyle(fontWeight: FontWeight.w600)),
-              const Spacer(),
+              const SizedBox(width: 12),
               OutlinedButton.icon(
-                onPressed: busy || loading || editing == null ? null : runAnalysis,
+                onPressed:
+                    busy || loading || editing == null ? null : runAnalysis,
                 icon: const Icon(Icons.auto_awesome, size: 16),
-                label: const Text('AI解析'),
+                label: Text(tr('AI解析', 'AI Analysis')),
                 style: OutlinedButton.styleFrom(
                     minimumSize: const Size(0, 36),
                     padding: const EdgeInsets.symmetric(horizontal: 10)),
               ),
               const SizedBox(width: 12),
-              Text(
-                  '${((range.end - range.start) / 1000).toStringAsFixed(1)} 秒'),
+              Text(tr(
+                  '${((range.end - range.start) / 1000).toStringAsFixed(1)} 秒',
+                  '${((range.end - range.start) / 1000).toStringAsFixed(1)} s')),
             ],
           ),
           const SizedBox(height: 6),
@@ -1324,6 +1457,12 @@ class _WorkspaceState extends State<Workspace> {
                   if (i != editing!.activeSegment)
                     RangeValues(editing!.segments[i].startMs.toDouble(),
                         editing!.segments[i].endMs.toDouble()),
+            ],
+            otherIncluded: [
+              if (editing != null)
+                for (var i = 0; i < editing!.segments.length; i++)
+                  if (i != editing!.activeSegment)
+                    editing!.segments[i].included,
             ],
             otherMarks: [
               if (editing != null)
@@ -1346,6 +1485,7 @@ class _WorkspaceState extends State<Workspace> {
                     previewAt(target);
                   },
           ),
+          const TimelineLegend(),
           if (editing != null) ...[
             const SizedBox(height: 6),
             SegmentChips(
@@ -1369,10 +1509,11 @@ class _WorkspaceState extends State<Workspace> {
             runSpacing: 10,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              _timeBox('開始', time(range.start)),
-              _timeBox('終了', time(range.end)),
-              const Text(
-                '高速コピーでは境界がずれる場合があります',
+              _timeBox(tr('開始', 'Start'), time(range.start)),
+              _timeBox(tr('終了', 'End'), time(range.end)),
+              Text(
+                tr('高速コピーでは境界がずれる場合があります',
+                    'Fast copy may shift clip boundaries'),
                 style: TextStyle(color: Colors.blueGrey, fontSize: 12),
               ),
             ],
@@ -1454,16 +1595,18 @@ class _WorkspaceState extends State<Workspace> {
     final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-              title: Text('区間${index + 1}を削除しますか？'),
-              content: const SingleChildScrollView(
-                  child: Text('この区間の範囲は失われます。元動画と保存済みファイルは削除しません。')),
+              title: Text(
+                  tr('区間${index + 1}を削除しますか？', 'Remove clip ${index + 1}?')),
+              content: SingleChildScrollView(
+                  child: Text(tr('この区間の範囲は失われます。元動画と保存済みファイルは削除しません。',
+                      'This range will be lost. Original videos and saved files are preserved.'))),
               actions: [
                 TextButton(
                     onPressed: () => Navigator.pop(context, false),
-                    child: const Text('キャンセル')),
+                    child: Text(tr('キャンセル', 'Cancel'))),
                 FilledButton(
                     onPressed: () => Navigator.pop(context, true),
-                    child: const Text('この区間を削除')),
+                    child: Text(tr('この区間を削除', 'Remove Clip'))),
               ],
             ));
     // 確認中に動画切替・保存・他の削除が起きていたら何もしない。
@@ -1486,17 +1629,41 @@ class _WorkspaceState extends State<Workspace> {
           OutlinedButton(
             onPressed: busy || loading || durationMs <= 0
                 ? null
-                : () => editTime(label == '開始'),
+                : () => editTime(label == tr('開始', 'Start')),
             style: OutlinedButton.styleFrom(
                 minimumSize: const Size(0, 36),
                 padding:
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 foregroundColor: const Color(0xff14213d),
                 side: const BorderSide(color: Color(0xffd3d9e3))),
-            child: Text(value, semanticsLabel: '$label時刻 $value を編集'),
+            child: Text(value,
+                semanticsLabel:
+                    tr('$label時刻 $value を編集', 'Edit $label time $value')),
           ),
         ],
       );
+
+  bool savingLanguage = false;
+
+  Future<void> changeLanguage() async {
+    final choice = await chooseLanguage(context);
+    if (!mounted || choice == null || choice == language.value) return;
+    setState(() => savingLanguage = true);
+    language.value = choice;
+    try {
+      final store = sessionStore ?? await SessionStore.open();
+      if (store == null) throw StateError('Storage unavailable');
+      await LanguageSettings(store.directory).save(choice);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(tr('言語設定を保存できませんでした。',
+                'Could not save the language preference.'))));
+      }
+    } finally {
+      if (mounted) setState(() => savingLanguage = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) => PopScope(
@@ -1509,46 +1676,86 @@ class _WorkspaceState extends State<Workspace> {
           leading: source != null &&
                   (Platform.isAndroid || MediaQuery.sizeOf(context).width < 800)
               ? IconButton(
-                  tooltip: '動画一覧（${session.items.length}本）',
+                  tooltip: tr('動画一覧（${session.items.length}本）',
+                      'Videos (${session.items.length})'),
                   onPressed: busy || loading ? null : showClipPicker,
                   icon: const Icon(Icons.video_library_outlined,
                       color: Color(0xff1664dd)))
               // 広い画面では一覧が左に出ているため、飾りのアイコンは置かない。
               : null,
-          title: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text(source == null ? 'Kite Clipper' : 'クリップを確認',
-                style: const TextStyle(
-                    fontWeight: FontWeight.w700, color: Color(0xff14213d))),
-            // どのビルドを起動しているか見分けるための表示。
-            const Text('ビルド $buildLabel',
-                style: TextStyle(fontSize: 11, color: Color(0xff6b7280))),
-          ]),
+          title: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Text(
+                    source == null
+                        ? 'Kite Clipper'
+                        : tr('クリップを確認', 'Review clips'),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w700, color: Color(0xff14213d))),
+                // どのビルドを起動しているか見分けるための表示。
+                Text(tr('ビルド $buildLabel', 'Build $buildLabel'),
+                    style: TextStyle(fontSize: 11, color: Color(0xff6b7280))),
+              ])),
           centerTitle: true,
           actions: [
-            if (AnalysisService.supported)
-              Padding(
-                padding: const EdgeInsets.only(right: 4),
-                child: Tooltip(
-                  message: omakase.enabled
-                      ? 'おまかせON：${omakase.sportId}・${omakase.intervalMs ~/ 1000}秒間隔。押すとOFF'
-                      : '追加した動画を自動で解析して区間を入れます',
-                  child: FilterChip(
-                    avatar: const Icon(Icons.auto_awesome, size: 16),
-                    showCheckmark: false,
-                    label: Text(omakase.enabled &&
-                            MediaQuery.sizeOf(context).width >= 600
-                        ? 'おまかせ：${omakase.sportId}'
-                        : 'おまかせ'),
-                    selected: omakase.enabled,
-                    onSelected:
-                        busy || loading ? null : (_) => toggleOmakase(),
+            if (MediaQuery.sizeOf(context).width < 760) ...[
+              if (AnalysisService.supported)
+                IconButton(
+                    tooltip: omakase.enabled
+                        ? tr('おまかせ：${omakase.label}（押すとOFF）',
+                            'Auto: ${omakase.label} (tap to disable)')
+                        : tr('おまかせ', 'Auto Mode'),
+                    isSelected: omakase.enabled,
+                    selectedIcon: omakase.useTricks
+                        ? const Badge(label: Text('①'), child: Icon(
+                            Icons.auto_awesome, color: Color(0xff1266ed)))
+                        : const Icon(Icons.auto_awesome, color: Color(0xff1266ed)),
+                    icon: const Icon(Icons.auto_awesome_outlined),
+                    onPressed: busy || loading ? null : toggleOmakase),
+              IconButton(
+                  tooltip: tr('動画を追加…', 'Add Videos…'),
+                  onPressed: busy || loading ? null : pick,
+                  icon: const Icon(Icons.add)),
+            ] else ...[
+              if (AnalysisService.supported)
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: Tooltip(
+                    message: omakase.enabled
+                        ? tr(
+                            'おまかせON：${omakase.label}・${omakase.intervalMs ~/ 1000}秒間隔。押すとOFF',
+                            'Auto Mode: ${omakase.label} every ${omakase.intervalMs ~/ 1000} s. Press to disable')
+                        : tr('追加した動画を自動で解析して区間を入れます',
+                            'Automatically analyze new videos and add clips'),
+                    child: FilterChip(
+                      avatar: const Icon(Icons.auto_awesome, size: 16),
+                      showCheckmark: false,
+                      label: Text(omakase.enabled
+                          ? tr('おまかせ：${omakase.label}',
+                              'Auto: ${omakase.label}')
+                          : tr('おまかせ', 'Auto Mode')),
+                      selected: omakase.enabled,
+                      onSelected:
+                          busy || loading ? null : (_) => toggleOmakase(),
+                    ),
                   ),
                 ),
+              TextButton(
+                onPressed: busy || loading ? null : pick,
+                child: Text(tr('動画を追加…', 'Add Videos…')),
               ),
-            TextButton(
-              onPressed: busy || loading ? null : pick,
-              child: const Text('動画を追加…'),
-            ),
+            ],
+            IconButton(
+                tooltip: '言語 / Language',
+                icon: const Icon(Icons.language),
+                onPressed:
+                    busy || loading || savingLanguage ? null : changeLanguage),
+            IconButton(
+                tooltip: helpLabel,
+                icon: const Icon(Icons.help_outline),
+                onPressed: busy || loading
+                    ? null
+                    : () => showGuide(context, help: true)),
             const SizedBox(width: 8),
           ],
         ),
@@ -1570,7 +1777,7 @@ class _WorkspaceState extends State<Workspace> {
                             onPressed: batchRunner!.cancelRequested
                                 ? null
                                 : cancelBatch,
-                            child: const Text('中止')),
+                            child: Text(tr('中止', 'Stop'))),
                     ]),
                     const SizedBox(height: 4),
                     LinearProgressIndicator(value: batchFraction),
@@ -1588,39 +1795,52 @@ class _WorkspaceState extends State<Workspace> {
             if (output != null && error == null)
               EditorNotice(
                 failed: false,
-                details:
+                details: tr(
                     '区間${(editing?.activeSegment ?? 0) + 1}を保存しました。再生して範囲と音声を確認してください。\n$output',
+                    'Clip ${(editing?.activeSegment ?? 0) + 1} saved. Play it to check timing and audio.\n$output'),
                 onDismiss: () => setState(() => output = null),
               ),
             Expanded(
               child: source == null
                   ? Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.video_library_outlined,
-                            size: 64,
-                            color: Color(0xff2374e8),
-                          ),
-                          const SizedBox(height: 20),
-                          const Text(
-                            '動画から、残したい瞬間を。',
-                            style: TextStyle(
-                              fontSize: 24,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          const Text('動画を選んで、確認・範囲調整・保存'),
-                          const SizedBox(height: 28),
-                          FilledButton.icon(
-                            onPressed: loading ? null : pick,
-                            icon: const Icon(Icons.add),
-                            label: const Text('動画を追加…'),
-                          ),
-                        ],
-                      ),
+                      child: SingleChildScrollView(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.video_library_outlined,
+                                size: 64,
+                                color: Color(0xff2374e8),
+                              ),
+                              const SizedBox(height: 20),
+                              Text(
+                                tr('動画からベストシーンを切り出そう',
+                                    'Find your best moments'),
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 24,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Text(tr('動画を選んで、確認・範囲調整・保存',
+                                  'Choose a video, adjust the range and save')),
+                              const SizedBox(height: 28),
+                              FilledButton.icon(
+                                onPressed: loading ? null : pick,
+                                icon: const Icon(Icons.add),
+                                label: Text(tr('動画を追加…', 'Add Videos…')),
+                              ),
+                              const SizedBox(height: 12),
+                              TextButton.icon(
+                                  onPressed: busy || loading
+                                      ? null
+                                      : () => showGuide(context),
+                                  icon: const Icon(Icons.menu_book_outlined),
+                                  label: Text(guideLabel)),
+                            ],
+                          )),
                     )
                   : LayoutBuilder(
                       builder: (context, box) {
@@ -1646,83 +1866,32 @@ class _WorkspaceState extends State<Workspace> {
                       },
                     ),
             ),
-            Container(
-              color: Colors.white,
-              padding: const EdgeInsets.all(16),
-              child: SafeArea(
-                top: false,
-                child: LayoutBuilder(builder: (context, box) {
-                  final label = Text(
-                    busy
-                        ? '保存中…'
-                        : '${session.active?.name ?? "選択中の動画"} ・ 区間${(editing?.activeSegment ?? 0) + 1}',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  );
-                  final saveAllButton = OutlinedButton.icon(
-                    onPressed:
+            if (session.items.isNotEmpty)
+              ConstrainedBox(
+                  constraints: BoxConstraints(
+                      maxHeight: MediaQuery.sizeOf(context).height * 0.42),
+                  child: SingleChildScrollView(
+                      child: SaveActions(
+                    label: Text(
+                      busy
+                          ? tr('保存中…', 'Saving…')
+                          : tr(
+                              '${session.active?.name ?? "選択中の動画"} ・ 区間${(editing?.activeSegment ?? 0) + 1}',
+                              '${session.active?.name ?? "Selected video"} · Clip ${(editing?.activeSegment ?? 0) + 1}'),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    onSaveAll:
                         busy || loading || !hasBatchTargets ? null : saveAll,
-                    icon: const Icon(Icons.library_add_check_outlined,
-                        size: 18),
-                    label: const Text('すべて保存…'),
-                  );
-                  final listButton = OutlinedButton.icon(
-                    onPressed:
-                        busy || loading || !hasBatchTargets ? null : openSegmentList,
-                    icon: const Icon(Icons.view_list_outlined, size: 18),
-                    label: const Text('区間の一覧…'),
-                  );
-                  final mergeButton = OutlinedButton.icon(
-                    onPressed: busy || loading || !canMerge ? null : runMerge,
-                    icon: const Icon(Icons.merge_outlined, size: 18),
-                    label: const Text('1本にまとめて保存…'),
-                  );
-                  final saveButton = FilledButton.icon(
-                    onPressed:
-                        source == null || busy || loading || durationMs <= 0
-                            ? null
-                            : save,
-                    icon: const Icon(Icons.save_alt, size: 18),
-                    label: const Text('この区間を保存'),
-                  );
-                  // 狭い画面では名前とボタンを2段にして、ボタン文字の見切れを防ぐ。
-                  if (box.maxWidth < 560) {
-                    return Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        label,
-                        const SizedBox(height: 8),
-                        Row(children: [
-                          Expanded(child: saveAllButton),
-                          const SizedBox(width: 8),
-                          Expanded(child: saveButton),
-                        ]),
-                        const SizedBox(height: 8),
-                        listButton,
-                        if (mergeSupported) ...[
-                          const SizedBox(height: 8),
-                          mergeButton,
-                        ],
-                      ],
-                    );
-                  }
-                  return Row(children: [
-                    Expanded(child: label),
-                    listButton,
-                    const SizedBox(width: 8),
-                    if (mergeSupported) ...[
-                      mergeButton,
-                      const SizedBox(width: 8),
-                    ],
-                    saveAllButton,
-                    const SizedBox(width: 8),
-                    saveButton,
-                  ]);
-                }),
-              ),
-            ),
+                    onList: busy || loading || !hasBatchTargets
+                        ? null
+                        : openSegmentList,
+                    onMerge: busy || loading || !canMerge ? null : runMerge,
+                    onSave: source == null || busy || loading || durationMs <= 0
+                        ? null
+                        : save,
+                  ))),
           ],
         ),
       ));

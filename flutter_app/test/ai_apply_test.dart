@@ -1,4 +1,6 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kite_clipper_flutter/analysis_dialogs.dart';
 import 'package:kite_clipper_flutter/ai_segments.dart';
 import 'package:kite_clipper_flutter/analysis_service.dart';
 import 'package:kite_clipper_flutter/clip_session.dart';
@@ -15,6 +17,84 @@ List<List<int>> ranges(ClipItem item) =>
     item.segments.map((s) => [s.startMs, s.endMs]).toList();
 
 void main() {
+  testWidgets('AI結果に表示したミリ秒の範囲で区間3を追加し選択する', (tester) async {
+    final item = video(durationMs: 9824)
+      ..setRange(2456, 9780)
+      ..addSegment(2456);
+    const result = AnalysisResult(
+        durationMs: 9825,
+        timesMs: [4624, 9000],
+        scores: [0.56, 0.56],
+        modelMs: 0,
+        extractMs: 0,
+        inferMs: 0,
+        totalMs: 0,
+        truncated: false,
+        cancelled: false);
+    final segments = buildProposedSegments(
+        timesMs: result.timesMs,
+        scores: result.scores,
+        model: const SportModel(
+            id: 'test',
+            displayName: 'テスト',
+            enter: 0.5,
+            exit: 0.4,
+            smoothWindow: 1,
+            frameIntervalMs: 1000,
+            preRollMs: 0,
+            postRollMs: 1000,
+            intercept: 0,
+            coefficients: []),
+        durationMs: proposalDurationMs(item, result.durationMs));
+    await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+    showDialog<void>(
+        context: tester.element(find.byType(Scaffold)),
+        builder: (_) => AnalysisResultDialog(
+            result: result,
+            segments: segments,
+            sportId: 'test',
+            fromSaved: false,
+            onApply: () => applyProposedSegments(item, segments)));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('00:04.624 〜 00:09.824'), findsOneWidget);
+    await tester.tap(find.text('区間として追加'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AnalysisResultDialog), findsNothing);
+    expect(item.activeSegment, 2);
+    expect([item.startMs, item.endMs], [4624, 9824]);
+  });
+
+  test('AIの終了が再生側の末尾を1ms超えても既存の2区間を残して区間3を選択する', () {
+    final item = video(durationMs: 9824)
+      ..setRange(2456, 9780)
+      ..addSegment(2456);
+    final applied = applyProposedSegments(item, const [
+      ProposedSegment(4624, 9825, 0.56),
+    ]);
+    expect(applied.added, 1);
+    expect(ranges(item), [
+      [2456, 9780],
+      [2456, 7456],
+      [4624, 9824],
+    ]);
+    expect(item.activeSegment, 2);
+    expect(item.endMs! - item.startMs!, 5200);
+  });
+
+  test('補正後に100ms未満の提案があれば途中まで登録せず選択も維持する', () {
+    final item = video(durationMs: 9824)..setRange(2456, 7456);
+    expect(
+        () => applyProposedSegments(item, const [
+              ProposedSegment(1000, 2000, 0.8),
+              ProposedSegment(9750, 9850, 0.8),
+            ]),
+        throwsArgumentError);
+    expect(ranges(item), [
+      [2456, 7456]
+    ]);
+    expect(item.activeSegment, 0);
+  });
+
   test('範囲指定の追加は長さ・最短区間・上限を検証する', () {
     final item = video(durationMs: 10000);
     expect(item.addSegmentRange(1000, 3000), 1);

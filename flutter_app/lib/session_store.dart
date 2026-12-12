@@ -3,11 +3,13 @@ import 'dart:io';
 
 import 'clip_session.dart';
 import 'export_service.dart';
+import 'language.dart';
 import 'omakase.dart';
 
 const sessionFormatVersion = 1;
-const missingSourceMessage =
-    '元動画が見つかりません。移動・削除された可能性があります。一覧から外すか、動画を追加し直してください。';
+String get missingSourceMessage => tr(
+    '元動画が見つかりません。移動・削除された可能性があります。一覧から外すか、動画を追加し直してください。',
+    'Source missing. Remove it from the list or add it again.');
 
 class RestoredSession {
   const RestoredSession(this.session,
@@ -60,7 +62,7 @@ RestoredSession decodeSession(String text,
   if (data is! Map ||
       data['version'] != sessionFormatVersion ||
       data['items'] is! List) {
-    throw const FormatException('作業記録の形式が違います');
+    throw FormatException(tr('作業記録の形式が違います', 'Invalid session format'));
   }
   final session = ClipSession(caseInsensitivePaths: caseInsensitivePaths);
   var skipped = 0;
@@ -68,16 +70,19 @@ RestoredSession decodeSession(String text,
     ClipItem? item;
     // 型違い（TypeError）や範囲外（ArgumentError）も含め、どの理由でもその動画だけ捨てる。
     try {
-      if (raw is! Map) throw const FormatException('動画の記録が不正です');
+      if (raw is! Map)
+        throw FormatException(tr('動画の記録が不正です', 'Invalid video record'));
       final path = raw['path'];
       if (path is! String || path.isEmpty) {
-        throw const FormatException('動画のパスがありません');
+        throw FormatException(tr('動画のパスがありません', 'Missing video path'));
       }
       final added = session.add([path]);
-      if (added.isEmpty) throw const FormatException('重複した動画です');
+      if (added.isEmpty)
+        throw FormatException(tr('重複した動画です', 'Duplicate video'));
       item = added.single;
       final segments = raw['segments'];
-      if (segments is! List) throw const FormatException('区間の記録が不正です');
+      if (segments is! List)
+        throw FormatException(tr('区間の記録が不正です', 'Invalid clip record'));
       final active = raw['activeSegment'];
       item.restore(
           durationMs: _intOrNull(raw['durationMs']),
@@ -113,14 +118,15 @@ RestoredSession decodeSession(String text,
 int? _intOrNull(Object? value) => switch (value) {
       null => null,
       int v => v,
-      _ => throw const FormatException('数値ではありません'),
+      _ => throw FormatException(tr('数値ではありません', 'Expected a number')),
     };
 
 ClipSegment _segment(Object? raw) {
-  if (raw is! Map) throw const FormatException('区間の記録が不正です');
+  if (raw is! Map)
+    throw FormatException(tr('区間の記録が不正です', 'Invalid clip record'));
   final start = raw['startMs'], end = raw['endMs'], output = raw['output'];
   if (start is! int || end is! int || (output != null && output is! String)) {
-    throw const FormatException('区間の記録が不正です');
+    throw FormatException(tr('区間の記録が不正です', 'Invalid clip record'));
   }
   return ClipSegment(start, end)
     ..output = output as String?
@@ -176,15 +182,17 @@ class SessionStore {
         return RestoredSession(restored.session,
             skipped: restored.skipped,
             omakase: restored.omakase,
-            warning: '前回の作業記録が壊れていたため、1つ前の記録から復元しました。');
+            warning: tr('前回の作業記録が壊れていたため、1つ前の記録から復元しました。',
+                'The last session was damaged. Restored the previous backup.'));
       } on FormatException {
         if (candidate.path == main.path) {
           // 原因を調べられるよう削除せず別名で残す。
           await main.rename(_path(
               'session.corrupt-${DateTime.now().millisecondsSinceEpoch}.json'));
         }
-        warning =
-            '前回の作業記録を読み込めなかったため、新しく始めます。壊れた記録は ${directory.path} に残しています。';
+        warning = tr(
+            '前回の作業記録を読み込めなかったため、新しく始めます。壊れた記録は ${directory.path} に残しています。',
+            'Could not restore the session. Starting fresh. Damaged records remain in ${directory.path}.');
       }
     }
     return RestoredSession(

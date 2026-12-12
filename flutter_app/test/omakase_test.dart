@@ -39,6 +39,51 @@ OmakaseOutcome apply(ClipItem item, AnalysisResult r) => applyOmakaseResult(
     item: item, result: r, model: model, sportId: 'kite', intervalMs: 1000);
 
 void main() {
+  test('トリック設定を作業記録から復元し、旧形式では競技を使う', () {
+    const settings = OmakaseSettings(
+        enabled: true, sportId: 'kite_static', intervalMs: 2000, useTricks: true);
+    final saved = decodeSession(encodeSession(ClipSession(), omakase: settings));
+    expect(saved.omakase.toJson(), settings.toJson());
+    final old = settings.toJson()..remove('useTricks');
+    expect(OmakaseSettings.fromJson(old).useTricks, isFalse);
+    expect(OmakaseSettings.fromJson(old).enabled, isTrue);
+    expect(OmakaseSettings.fromJson({...settings.toJson(), 'sportId': 'wing'}).enabled, isFalse);
+  });
+
+  OmakaseOutcome autoTrick(ClipItem item, List<double>? tricks,
+      {bool partial = false}) => applyOmakaseResult(
+    item: item, sportId: 'kite', model: model, intervalMs: 1000,
+    useTricks: true, trickThreshold: 0.6,
+    result: AnalysisResult(
+        durationMs: 10000, timesMs: const [0, 1000, 4000, 5000, 6000],
+        scores: const [0.9, 0.9, 0, 0, 0],
+        scoresByModel: {if (tricks != null) 'mark_trick': tricks},
+        modelMs: 0, extractMs: 0, inferMs: 0, totalMs: 0,
+        truncated: false, cancelled: partial));
+
+  test('競技の候補とは別にトリックの前後1秒をまとめて自動追加し両方の点数を残す', () {
+    final item = ClipItem('a.mp4');
+    final outcome = autoTrick(item, [0, 0, 0.6, 0.7, 0.9]);
+    expect(outcome.added, 1);
+    expect([item.startMs, item.endMs], [3000, 7000]);
+    expect(item.analysis!.scores.first, 0.9);
+    expect(item.analysis!.markScores['mark_trick']!.first, 0);
+    expect(item.segments.single.included, isTrue);
+  });
+
+  test('競技に候補があってもトリック0件は全編を除外し、中断と失敗は区別する', () {
+    final item = ClipItem('b.mp4')..setDuration(10000);
+    final low = List<double>.filled(5, 0.1);
+    expect(autoTrick(item, null).status, OmakaseStatus.failed);
+    expect(autoTrick(item, [0.9]).status, OmakaseStatus.failed);
+    expect(item.analysis, isNull);
+    expect(autoTrick(item, low, partial: true).partial, isTrue);
+    expect(item.excludedNoProposals, isFalse);
+    expect(autoTrick(item, low).status, OmakaseStatus.noProposals);
+    expect(item.excludedNoProposals, isTrue);
+    expect(item.isUntouchedDefault, isTrue);
+  });
+
   group('設定', () {
     test('保存と読み込みで値が変わらない', () {
       const settings =

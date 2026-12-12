@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 
+import 'language.dart';
+
 /// 動画を選ぶ。Androidは自前の選択画面を使う。
 ///
 /// file_selector のAndroid実装は、選んだファイルの中身を丸ごとメモリに載せて
@@ -17,8 +19,8 @@ class VideoPicker {
       return paths ?? const [];
     }
     final files = await openFiles(acceptedTypeGroups: [
-      const XTypeGroup(
-          label: '動画',
+      XTypeGroup(
+          label: tr('動画', 'Video'),
           extensions: ['mp4', 'mov', 'mkv', 'webm'],
           mimeTypes: ['video/*']),
     ]);

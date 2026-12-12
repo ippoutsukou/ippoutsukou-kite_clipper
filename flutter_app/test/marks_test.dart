@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kite_clipper_flutter/ai_segments.dart';
 import 'package:kite_clipper_flutter/batch_plan.dart';
 import 'package:kite_clipper_flutter/clip_session.dart';
+import 'package:kite_clipper_flutter/language.dart';
 import 'package:kite_clipper_flutter/marks.dart';
 import 'package:kite_clipper_flutter/merge_dialogs.dart';
 import 'package:kite_clipper_flutter/merge_plan.dart';
@@ -175,6 +176,47 @@ void main() {
       expect(rows.where(SegmentFilter.none.accepts).length, 2);
       expect(rows.where(SegmentFilter.person.accepts), isEmpty);
     });
+
+    for (final locale in [Language.ja, Language.en]) {
+      testWidgets('一括ボタンは狭い画面でも表示中の区間だけに作用する $locale', (tester) async {
+        displayLanguage = locale;
+        addTearDown(() => displayLanguage = Language.ja);
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(320, 800);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final item = ClipSession().add(['demo.mp4']).single;
+        item.setDuration(10000);
+        item.setRange(0, 2000);
+        item.addSegmentRange(3000, 5000);
+        await tester.pumpWidget(MaterialApp(
+            home: SegmentListPage(
+                items: [item],
+                marksOf: (_, s) => s.startMs == 0 ? {SegmentMark.trick} : {},
+                canMerge: true,
+                onChanged: () {},
+                extract: (_, __) async => null)));
+        await tester.tap(find.text('${SegmentMark.trick.label} 1'));
+        await tester.pumpAndSettle();
+        final select = find.byIcon(Icons.check_box_outlined);
+        final clear = find.byIcon(Icons.check_box_outline_blank);
+        expect(tester.getTopLeft(clear).dy, greaterThan(tester.getTopLeft(select).dy));
+        await tester.tap(clear);
+        await tester.pumpAndSettle();
+        expect(item.segments.map((s) => s.included), [false, true]);
+        await tester.tap(select);
+        await tester.pumpAndSettle();
+        expect(item.segments.map((s) => s.included), [true, true]);
+        await tester.tap(find.text('${SegmentMark.person.label} 0'));
+        await tester.pumpAndSettle();
+        for (final icon in [select, clear]) {
+          final button = find.ancestor(of: icon,
+              matching: find.byWidgetPredicate((w) => w is ButtonStyleButton));
+          expect(tester.widget<ButtonStyleButton>(button).onPressed, isNull);
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
 
     testWidgets('チェックを外すと区間に反映し、行を押すとその区間を返す', (tester) async {
       final session = ClipSession();

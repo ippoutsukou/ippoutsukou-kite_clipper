@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import 'clip_session.dart';
+import 'language.dart';
 import 'marks.dart';
 import 'timeline_frames.dart';
 
@@ -25,13 +26,17 @@ class SegmentRow {
 
 /// 絞り込み。見え方だけで、チェック（まとめる対象か）は変えない。
 enum SegmentFilter {
-  all('すべて'),
-  trick('①トリック'),
-  person('③人物・笑顔'),
-  none('印なし');
+  all,
+  trick,
+  person,
+  none;
 
-  const SegmentFilter(this.label);
-  final String label;
+  String get label => switch (this) {
+        all => tr('すべて', 'All'),
+        trick => SegmentMark.trick.label,
+        person => SegmentMark.person.label,
+        none => tr('印なし', 'Unmarked'),
+      };
 
   bool accepts(SegmentRow row) => switch (this) {
         SegmentFilter.all => true,
@@ -82,7 +87,8 @@ String _seconds(int ms) => (ms / 1000).toStringAsFixed(1);
 
 String formatLength(int ms) {
   final s = (ms / 1000).round();
-  return '${s ~/ 60}分${(s % 60).toString().padLeft(2, '0')}秒';
+  return tr('${s ~/ 60}分${(s % 60).toString().padLeft(2, '0')}秒',
+      '${s ~/ 60}m ${(s % 60).toString().padLeft(2, '0')}s');
 }
 
 /// サムネイル（区間の中ほどのコマ）。開き直しても作り直さないよう覚えておく。
@@ -116,7 +122,8 @@ class SegmentListPage extends StatefulWidget {
 }
 
 class _SegmentListPageState extends State<SegmentListPage> {
-  late final List<SegmentRow> rows = buildSegmentRows(widget.items, widget.marksOf);
+  late final List<SegmentRow> rows =
+      buildSegmentRows(widget.items, widget.marksOf);
   late final ScrollController scroll =
       ScrollController(initialScrollOffset: widget.initialOffset);
   SegmentFilter filter = SegmentFilter.all;
@@ -128,7 +135,8 @@ class _SegmentListPageState extends State<SegmentListPage> {
   @override
   void dispose() {
     disposed = true;
-    widget.onOffset?.call(scroll.hasClients ? scroll.offset : widget.initialOffset);
+    widget.onOffset
+        ?.call(scroll.hasClients ? scroll.offset : widget.initialOffset);
     scroll.dispose();
     super.dispose();
   }
@@ -146,11 +154,10 @@ class _SegmentListPageState extends State<SegmentListPage> {
       try {
         bytes = await widget.extract(row.item.path, position);
       } catch (_) {/* 空欄のまま */}
-      _thumbCache[key] = bytes != null &&
-              bytes.isNotEmpty &&
-              bytes.length <= 512 * 1024
-          ? bytes
-          : null;
+      _thumbCache[key] =
+          bytes != null && bytes.isNotEmpty && bytes.length <= 512 * 1024
+              ? bytes
+              : null;
       if (!disposed && mounted) setState(() {});
     });
   }
@@ -174,95 +181,124 @@ class _SegmentListPageState extends State<SegmentListPage> {
       appBar: AppBar(
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.white,
-        title: const Text('区間の一覧',
+        title: Text(tr('区間の一覧', 'Clip List'),
             style: TextStyle(
                 fontWeight: FontWeight.w700, color: Color(0xff14213d))),
       ),
-      body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: Text(
-              '動画$videos本・区間${rows.length}個　チェックした区間${checked.length}個・合計 ${formatLength(checkedMs)}',
-              style: const TextStyle(fontWeight: FontWeight.w600)),
-        ),
-        const Padding(
-          padding: EdgeInsets.fromLTRB(16, 0, 16, 6),
-          child: Text(
-              'チェックを外した区間は、すべて保存・1本にまとめるに入りません（区間は消えません）。'
-              '行を押すと、その区間を編集画面で開きます。',
-              style: TextStyle(fontSize: 12, color: Color(0xff64707c))),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Wrap(spacing: 6, runSpacing: 4, children: [
-            for (final f in SegmentFilter.values)
-              ChoiceChip(
-                  label: Text('${f.label} ${rows.where(f.accepts).length}'),
-                  selected: filter == f,
-                  showCheckmark: false,
-                  onSelected: (_) => setState(() => filter = f)),
-          ]),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Wrap(children: [
-            TextButton(
-                onPressed:
-                    shown.isEmpty ? null : () => setIncluded(shown, true),
-                child: Text('表示中の${shown.length}個をチェック')),
-            TextButton(
-                onPressed:
-                    shown.isEmpty ? null : () => setIncluded(shown, false),
-                child: Text('表示中の${shown.length}個のチェックを外す')),
-          ]),
-        ),
-        const Divider(height: 1),
-        Expanded(
-          child: shown.isEmpty
-              ? const Center(child: Text('この絞り込みに当てはまる区間はありません。'))
-              : ListView.separated(
-                  controller: scroll,
-                  itemCount: shown.length,
-                  separatorBuilder: (_, __) => const Divider(height: 1),
-                  itemBuilder: (context, index) {
-                    final row = shown[index];
-                    requestThumb(row);
-                    return _SegmentTile(
-                        row: row,
-                        thumbnail: _thumbCache[thumbKey(row)],
-                        onChecked: (value) => setIncluded([row], value),
-                        onOpen: () => Navigator.pop(context,
-                            OpenSegment(row.item, row.segmentNumber - 1)));
-                  }),
-        ),
-        Container(
-          color: Colors.white,
-          padding: const EdgeInsets.all(12),
-          child: SafeArea(
-            top: false,
-            child: Row(children: [
-              Expanded(
+      body: CustomScrollView(controller: scroll, slivers: [
+        SliverToBoxAdapter(
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                 child: Text(
+                    tr('動画$videos本・区間${rows.length}個　チェックした区間${checked.length}個・合計 ${formatLength(checkedMs)}',
+                        'Videos: $videos · Clips: ${rows.length} · Selected: ${checked.length} (${formatLength(checkedMs)})'),
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                child: Text(
+                    tr(
+                        'チェックを外した区間は、個別保存・結合に入りません（区間は消えません）。'
+                            '行を押すと、その区間を編集画面で開きます。',
+                        'Unchecked clips are kept but excluded from individual and merged exports. '
+                            'Select a row to edit the clip.'),
+                    style: TextStyle(fontSize: 12, color: Color(0xff64707c))),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Wrap(spacing: 6, runSpacing: 4, children: [
+                  for (final f in SegmentFilter.values)
+                    ChoiceChip(
+                        label:
+                            Text('${f.label} ${rows.where(f.accepts).length}'),
+                        selected: filter == f,
+                        showCheckmark: false,
+                        onSelected: (_) => setState(() => filter = f)),
+                ]),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                child: Wrap(spacing: 10, runSpacing: 6, children: [
+                  FilledButton.icon(
+                      icon: const Icon(Icons.check_box_outlined, size: 20),
+                      onPressed:
+                          shown.isEmpty ? null : () => setIncluded(shown, true),
+                      label: Text(tr('表示中の${shown.length}個をチェック',
+                          'Select visible (${shown.length})'))),
+                  OutlinedButton.icon(
+                      icon: const Icon(Icons.check_box_outline_blank, size: 20),
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: Colors.white,
+                        side: BorderSide(
+                          color: shown.isEmpty
+                              ? Theme.of(context).disabledColor
+                              : Theme.of(context).colorScheme.primary,
+                        ),
+                      ),
+                      onPressed: shown.isEmpty
+                          ? null
+                          : () => setIncluded(shown, false),
+                      label: Text(tr('表示中の${shown.length}個のチェックを外す',
+                          'Deselect visible (${shown.length})'))),
+                ]),
+              ),
+              const Divider(height: 1),
+            ])),
+        shown.isEmpty
+            ? SliverToBoxAdapter(
+                child: Center(
+                    child: Text(
+                        tr('この絞り込みに当てはまる区間はありません。', 'No matching clips.'))))
+            : SliverList.separated(
+                itemCount: shown.length,
+                separatorBuilder: (_, __) => const Divider(height: 1),
+                itemBuilder: (context, index) {
+                  final row = shown[index];
+                  requestThumb(row);
+                  return _SegmentTile(
+                      row: row,
+                      thumbnail: _thumbCache[thumbKey(row)],
+                      onChecked: (value) => setIncluded([row], value),
+                      onOpen: () => Navigator.pop(context,
+                          OpenSegment(row.item, row.segmentNumber - 1)));
+                }),
+      ]),
+      bottomNavigationBar: Container(
+        color: Colors.white,
+        padding: const EdgeInsets.all(12),
+        child: SafeArea(
+          top: false,
+          child: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
                     widget.canMerge
-                        ? (checked.length < 2 ? 'まとめるには2個以上チェックしてください' : '')
-                        : 'この環境ではまだ1本にまとめられません',
+                        ? (checked.length < 2
+                            ? tr('まとめるには2個以上チェックしてください',
+                                'Select at least two clips to merge')
+                            : '')
+                        : tr('この環境ではまだ1本にまとめられません',
+                            'Merging is unavailable on this device'),
                     style: const TextStyle(
                         fontSize: 12, color: Color(0xff64707c))),
-              ),
-              TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('閉じる')),
-              const SizedBox(width: 8),
-              FilledButton.icon(
-                  onPressed: widget.canMerge && checked.length >= 2
-                      ? () => Navigator.pop(context, const MergeChecked())
-                      : null,
-                  icon: const Icon(Icons.merge_outlined, size: 18),
-                  label: Text('チェックした${checked.length}個を1本にまとめる…')),
-            ]),
-          ),
+                TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: Text(tr('閉じる', 'Close'))),
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                    onPressed: widget.canMerge && checked.length >= 2
+                        ? () => Navigator.pop(context, const MergeChecked())
+                        : null,
+                    icon: const Icon(Icons.merge_outlined, size: 18),
+                    label: Text(tr('チェックした${checked.length}個を1本にまとめる…',
+                        'Merge ${checked.length} Selected Clips…'))),
+              ]),
         ),
-      ]),
+      ),
     );
   }
 }
@@ -290,8 +326,9 @@ class _SegmentTile extends StatelessWidget {
           Checkbox(
               value: included,
               onChanged: (value) => onChecked(value ?? true),
-              semanticLabel:
-                  '動画${row.listNumber} 区間${row.segmentNumber}をまとめる対象にする'),
+              semanticLabel: tr(
+                  '動画${row.listNumber} 区間${row.segmentNumber}をまとめる対象にする',
+                  'Include video ${row.listNumber} clip ${row.segmentNumber}')),
           Container(
             width: 96,
             height: 54,
@@ -312,33 +349,34 @@ class _SegmentTile extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('${row.listNumber}. ${row.item.name}　区間${row.segmentNumber}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: included ? null : muted)),
-                  const SizedBox(height: 4),
-                  Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (row.marks.isEmpty) const NoMarkBadge(),
-                        for (final mark in SegmentMark.values)
-                          if (row.marks.contains(mark))
-                            MarkBadge(mark, long: true),
-                        Text(
-                            '${_seconds(row.segment.startMs)}〜${_seconds(row.segment.endMs)}秒',
-                            style: TextStyle(fontSize: 12, color: muted)),
-                      ]),
-                ]),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(
+                  tr('${row.listNumber}. ${row.item.name}　区間${row.segmentNumber}',
+                      '${row.listNumber}. ${row.item.name} · Clip ${row.segmentNumber}'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: included ? null : muted)),
+              const SizedBox(height: 4),
+              Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (row.marks.isEmpty) const NoMarkBadge(),
+                    for (final mark in SegmentMark.values)
+                      if (row.marks.contains(mark)) MarkBadge(mark, long: true),
+                    Text(
+                        tr('${_seconds(row.segment.startMs)}〜${_seconds(row.segment.endMs)}秒',
+                            '${_seconds(row.segment.startMs)}–${_seconds(row.segment.endMs)} s'),
+                        style: TextStyle(fontSize: 12, color: muted)),
+                  ]),
+            ]),
           ),
           const SizedBox(width: 8),
-          Text('${_seconds(row.lengthMs)}秒',
+          Text(tr('${_seconds(row.lengthMs)}秒', '${_seconds(row.lengthMs)} s'),
               style: TextStyle(color: included ? null : muted)),
           const Icon(Icons.chevron_right, color: Color(0xffa0aab4)),
         ]),

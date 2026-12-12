@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+
 import 'clip_session.dart';
+import 'language.dart';
 
 class ClipList extends StatefulWidget {
   const ClipList(
@@ -48,7 +50,7 @@ class _ClipListState extends State<ClipList> {
     final items = widget.items;
     if (!picking) {
       return Row(children: [
-        Text('動画 ${items.length}本',
+        Text(tr('動画 ${items.length}本', 'Videos (${items.length})'),
             style: const TextStyle(fontWeight: FontWeight.w700)),
         const Spacer(),
         if (widget.onRemoveMany != null && items.isNotEmpty)
@@ -59,14 +61,15 @@ class _ClipListState extends State<ClipList> {
                         checked.clear();
                       })
                   : null,
-              child: const Text('選択')),
-        const Tooltip(
-            message: '一覧と区間は自動で記録し、次回起動時に復元します',
+              child: Text(tr('選択', 'Select'))),
+        Tooltip(
+            message: tr('一覧と区間は自動で記録し、次回起動時に復元します',
+                'The list and clips are saved automatically and restored on launch'),
             child: Icon(Icons.info_outline, size: 18)),
       ]);
     }
     final all = checked.length == items.length;
-    return Row(children: [
+    return Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
       Checkbox(
           tristate: true,
           value: all ? true : (checked.isEmpty ? false : null),
@@ -79,16 +82,18 @@ class _ClipListState extends State<ClipList> {
                     }
                   })
               : null),
-      const Text('すべて'),
-      const Spacer(),
+      Text(tr('すべて', 'All')),
+      const SizedBox(width: 6),
       FilledButton.tonal(
           onPressed: widget.enabled && checked.isNotEmpty
-              ? () => widget.onRemoveMany!(
-                  [for (final item in items) if (checked.contains(item)) item])
+              ? () => widget.onRemoveMany!([
+                    for (final item in items)
+                      if (checked.contains(item)) item
+                  ])
               : null,
-          child: Text('${checked.length}本を外す')),
+          child: Text(tr('${checked.length}本を外す', 'Remove ${checked.length}'))),
       IconButton(
-          tooltip: '選択をやめる',
+          tooltip: tr('選択をやめる', 'Done'),
           onPressed: () => setState(() {
                 picking = false;
                 checked.clear();
@@ -104,7 +109,9 @@ class _ClipListState extends State<ClipList> {
     return Column(children: [
       Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-          child: SizedBox(height: 40, child: header())),
+          child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: SizedBox(width: 250, child: header()))),
       Expanded(
           child: ListView.builder(
               itemCount: items.length,
@@ -129,13 +136,14 @@ class _ClipListState extends State<ClipList> {
                         trailing: picking
                             ? Checkbox(
                                 value: checked.contains(item),
-                                semanticLabel: '${item.name} を選ぶ',
-                                onChanged:
-                                    enabled ? (_) => toggle(item) : null)
+                                semanticLabel: tr(
+                                    '${item.name} を選ぶ', 'Select ${item.name}'),
+                                onChanged: enabled ? (_) => toggle(item) : null)
                             : widget.onMove == null && widget.onRemove == null
                                 ? null
                                 : PopupMenuButton<String>(
-                                    tooltip: '${item.name} の操作',
+                                    tooltip: tr('${item.name} の操作',
+                                        'Actions for ${item.name}'),
                                     enabled: enabled,
                                     onSelected: (action) {
                                       if (action == 'up')
@@ -152,21 +160,23 @@ class _ClipListState extends State<ClipList> {
                                         PopupMenuItem(
                                             value: 'up',
                                             enabled: index > 0,
-                                            child: const Text('上へ')),
+                                            child: Text(tr('上へ', 'Move Up'))),
                                         PopupMenuItem(
                                             value: 'down',
                                             enabled: index < items.length - 1,
-                                            child: const Text('下へ')),
+                                            child: Text(tr('下へ', 'Move Down'))),
                                       ],
                                       if (widget.onInclude != null &&
                                           item.excludedNoProposals)
-                                        const PopupMenuItem(
+                                        PopupMenuItem(
                                             value: 'include',
-                                            child: Text('全体を対象に戻す')),
+                                            child: Text(tr('全体を対象に戻す',
+                                                'Include Entire Video'))),
                                       if (widget.onRemove != null)
-                                        const PopupMenuItem(
+                                        PopupMenuItem(
                                             value: 'remove',
-                                            child: Text('一覧から外す')),
+                                            child: Text(tr(
+                                                '一覧から外す', 'Remove from List'))),
                                     ],
                                   ),
                         // 選択中はタップでチェックを切り替える（動画は開かない）。
@@ -190,19 +200,25 @@ class _ClipListState extends State<ClipList> {
                             maxLines: 2, overflow: TextOverflow.ellipsis),
                         subtitle: Text(
                             item.error != null
-                                ? '読み込み・処理エラー（選択して確認）'
+                                ? tr('読み込み・処理エラー（選択して確認）',
+                                    'Unable to process video. Select for details.')
                                 : item.segments.isEmpty
-                                    ? '長さ未確認'
+                                    ? tr('長さ未確認', 'Duration unknown')
                                     : item.excludedNoProposals
-                                    ? 'AIの提案なし（保存・まとめる対象外）'
-                                    : '区間${item.segments.length} ・ 合計${(item.segments.fold<int>(0, (sum, s) => sum + s.endMs - s.startMs) / 1000).toStringAsFixed(1)}秒',
+                                        ? tr('AIの提案なし（保存・まとめる対象外）',
+                                            'No AI suggestions (excluded from export)')
+                                        : tr(
+                                            '区間${item.segments.length} ・ 合計${(item.segments.fold<int>(0, (sum, s) => sum + s.endMs - s.startMs) / 1000).toStringAsFixed(1)}秒',
+                                            'Clips: ${item.segments.length} · ${(item.segments.fold<int>(0, (sum, s) => sum + s.endMs - s.startMs) / 1000).toStringAsFixed(1)} s total'),
                             maxLines: 2),
                       ),
                     ));
               })),
-      const Padding(
+      Padding(
           padding: EdgeInsets.all(12),
-          child: Text('一覧と区間は次回起動時に復元します',
+          child: Text(
+              tr('一覧と区間は次回起動時に復元します',
+                  'Videos and clips will be restored on launch'),
               style: TextStyle(fontSize: 11, color: Colors.blueGrey))),
     ]);
   }

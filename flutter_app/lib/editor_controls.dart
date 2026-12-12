@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'language.dart';
+
 String playbackTime(int ms) {
   final seconds = ms ~/ 1000;
   return '${(seconds ~/ 60).toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}';
@@ -30,12 +32,12 @@ class PlaybackBar extends StatelessWidget {
             border: Border(bottom: BorderSide(color: Color(0xffe4e9f0)))),
         child: Row(children: [
           IconButton(
-              tooltip: playing ? '一時停止' : '再生',
+              tooltip: playing ? tr('一時停止', 'Pause') : tr('再生', 'Play'),
               onPressed: enabled ? onToggle : null,
               icon: Icon(
                   playing ? Icons.pause_rounded : Icons.play_arrow_rounded)),
           IconButton(
-              tooltip: muted ? '音声をオン' : 'ミュート',
+              tooltip: muted ? tr('音声をオン', 'Unmute') : tr('ミュート', 'Mute'),
               onPressed: enabled ? onMute : null,
               icon: Icon(muted
                   ? Icons.volume_off_outlined
@@ -80,24 +82,30 @@ class EditorNotice extends StatelessWidget {
               color: failed ? Colors.red.shade700 : Colors.green.shade700),
           const SizedBox(width: 8),
           Expanded(
-              child: Text(failed ? '処理を完了できませんでした' : '動画を保存しました',
-                  maxLines: 1, overflow: TextOverflow.ellipsis)),
+              child: Text(
+                  failed
+                      ? tr('処理を完了できませんでした', 'Operation failed')
+                      : tr('動画を保存しました', 'Video saved'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis)),
           TextButton(
               onPressed: () => showDialog<void>(
                   context: context,
                   builder: (context) => AlertDialog(
-                        title: Text(failed ? 'エラーの詳細' : '保存結果'),
+                        title: Text(failed
+                            ? tr('エラーの詳細', 'Error details')
+                            : tr('保存結果', 'Save results')),
                         content: SingleChildScrollView(
                             child: SelectableText(details)),
                         actions: [
                           TextButton(
                               onPressed: () => Navigator.pop(context),
-                              child: const Text('閉じる'))
+                              child: Text(tr('閉じる', 'Close')))
                         ],
                       )),
-              child: const Text('詳細')),
+              child: Text(tr('詳細', 'Details'))),
           IconButton(
-              tooltip: '通知を閉じる',
+              tooltip: tr('通知を閉じる', 'Dismiss'),
               onPressed: onDismiss,
               icon: const Icon(Icons.close, size: 18)),
         ]),

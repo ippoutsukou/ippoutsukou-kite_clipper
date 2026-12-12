@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 
 import 'batch_plan.dart';
+import 'language.dart';
 
 typedef BatchExport = Future<String> Function(BatchEntry entry);
 
@@ -55,7 +56,8 @@ class BatchRunner {
   Future<BatchSummary> run(BatchPlan plan,
       {void Function(int index, BatchEntry entry)? onStart,
       void Function(BatchResult result)? onResult}) async {
-    if (_running) throw StateError('一括保存は実行中です');
+    if (_running)
+      throw StateError(tr('一括保存は実行中です', 'Export already in progress'));
     _running = true;
     _cancelRequested = false;
     final results = <BatchResult>[];
@@ -71,7 +73,8 @@ class BatchRunner {
         BatchResult result;
         try {
           final output = await export(entry);
-          if (output.isEmpty) throw StateError('保存先が返されませんでした');
+          if (output.isEmpty)
+            throw StateError(tr('保存先が返されませんでした', 'No destination returned'));
           // 失敗時は以前の保存結果（既存ファイル）を残すため、成功時だけ更新する。
           entry.segment.output = output;
           result = BatchResult(entry, BatchStatus.saved, output: output);
@@ -97,9 +100,11 @@ class BatchRunner {
 }
 
 String describeBatchError(Object error) => switch (error) {
-      PlatformException(:final message, :final code) => message ?? code,
+      PlatformException(:final message, :final code) =>
+        platformMessage(message ?? code),
       StateError(:final message) => message,
-      UnsupportedError(:final message) => message ?? '未対応の操作です',
+      UnsupportedError(:final message) =>
+        message ?? tr('未対応の操作です', 'Unsupported action'),
       ArgumentError(:final message) => '$message',
-      _ => '保存できませんでした',
+      _ => tr('保存できませんでした', 'Could not save'),
     };

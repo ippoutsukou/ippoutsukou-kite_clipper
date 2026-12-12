@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'clip_session.dart';
+import 'language.dart';
 
 /// 競技ごとの判定モデル。frame_scorer.py の学習結果（CLIP埋め込み＋ロジスティック回帰）を
 /// 係数だけ書き出したもの。assets/models/<id>.json と対応する。
@@ -35,18 +36,20 @@ class SportModel {
   factory SportModel.fromJson(String text) {
     final data = jsonDecode(text);
     if (data is! Map || data['schema_version'] != 1) {
-      throw const FormatException('判定モデルの形式が違います');
+      throw FormatException(tr('判定モデルの形式が違います', 'Invalid scoring model'));
     }
     final coef = data['coef'];
     if (coef is! List || coef.length != embeddingSize) {
-      throw const FormatException('判定モデルの係数が$embeddingSize個ではありません');
+      throw FormatException(tr('判定モデルの係数が$embeddingSize個ではありません',
+          'Expected $embeddingSize model coefficients'));
     }
     double number(Object? value, double fallback) =>
         value is num ? value.toDouble() : fallback;
     final enter = number(data['enter'], 0.5);
     final exit = number(data['exit'], 0.4);
     if (enter <= exit) {
-      throw const FormatException('開始しきい値は終了しきい値より大きい必要があります');
+      throw FormatException(tr('開始しきい値は終了しきい値より大きい必要があります',
+          'The start threshold must exceed the end threshold'));
     }
     return SportModel(
       id: data['id'] as String,
@@ -54,8 +57,9 @@ class SportModel {
       enter: enter,
       exit: exit,
       smoothWindow: (data['smooth_window'] as num?)?.toInt() ?? 3,
-      frameIntervalMs:
-          (number(data['frame_interval'], 1.0) * 1000).round().clamp(100, 10000),
+      frameIntervalMs: (number(data['frame_interval'], 1.0) * 1000)
+          .round()
+          .clamp(100, 10000),
       preRollMs: (number(data['pre_roll'], 1.0) * 1000).round().clamp(0, 10000),
       postRollMs:
           (number(data['post_roll'], 1.0) * 1000).round().clamp(0, 10000),
@@ -67,7 +71,7 @@ class SportModel {
   /// L2正規化済みのCLIP埋め込みから採用確率を求める（sklearn の predict_proba と同じ計算）。
   double score(List<double> embedding) {
     if (embedding.length != coefficients.length) {
-      throw ArgumentError('埋め込みの次元が違います');
+      throw ArgumentError(tr('埋め込みの次元が違います', 'Invalid embedding size'));
     }
     var sum = intercept;
     for (var i = 0; i < coefficients.length; i++) {
@@ -85,6 +89,10 @@ class ProposedSegment {
   final double meanScore;
   int get lengthMs => endMs - startMs;
 }
+
+/// 解析と再生で末尾が異なる場合、両方で扱える範囲に収める。
+int proposalDurationMs(ClipItem item, int analyzedMs) =>
+    math.min(item.durationMs ?? analyzedMs, analyzedMs);
 
 /// AIの提案を一覧へ反映した結果。
 class AppliedSegments {
@@ -109,12 +117,25 @@ AppliedSegments applyProposedSegments(
     return const AppliedSegments(added: 0, skipped: 0, replaced: false);
   }
   final replace = item.isUntouchedDefault;
+  final duration = item.durationMs;
+  if (duration == null) {
+    throw StateError(tr('動画の長さが未確認です', 'Video duration unknown'));
+  }
+  // 結果表示後に長さが変わっても、一部だけ追加されることを防ぐ。
+  final capacity = ClipItem.maxSegments - (replace ? 0 : item.segments.length);
+  final pending = proposals.take(capacity);
+  for (final proposal in pending) {
+    final end = math.min(duration, proposal.endMs);
+    if (proposal.startMs < 0 || end - proposal.startMs < ClipItem.minLengthMs) {
+      throw ArgumentError(tr('区間が不正です', 'Invalid clip'));
+    }
+  }
   item.noProposals = false;
   var added = 0;
   var firstIndex = -1;
-  for (final proposal in proposals) {
-    if (item.segments.length >= ClipItem.maxSegments) break;
-    final index = item.addSegmentRange(proposal.startMs, proposal.endMs);
+  for (final proposal in pending) {
+    final index = item.addSegmentRange(
+        proposal.startMs, math.min(duration, proposal.endMs));
     if (added == 0) {
       firstIndex = index;
       // 触っていない初期区間は、最初の提案を入れてから取り除く。
@@ -158,7 +179,8 @@ List<ProposedSegment> buildProposedSegments({
   int minLengthMs = 100,
 }) {
   if (timesMs.length != scores.length) {
-    throw ArgumentError('時刻と点数の件数が違います');
+    throw ArgumentError(
+        tr('時刻と点数の件数が違います', 'Timestamp and score counts differ'));
   }
   if (timesMs.isEmpty || durationMs <= 0) return [];
   final smoothed = smoothScores(scores, model.smoothWindow);

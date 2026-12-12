@@ -8,11 +8,19 @@ class EditorViewport extends StatelessWidget {
   final List<Widget> controls;
 
   @override
-  Widget build(BuildContext context) => Column(
-        children: [
-          Expanded(child: preview),
-          ...controls,
-        ],
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, box) {
+          // 横向きや文字拡大時は操作欄をスクロールして全項目に届くようにする。
+          final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+          if (box.maxHeight < (box.maxWidth < 480 ? 420 : 350) * scale) {
+            return SingleChildScrollView(
+                child: Column(children: [
+              SizedBox(height: 140, child: preview),
+              ...controls,
+            ]));
+          }
+          return Column(children: [Expanded(child: preview), ...controls]);
+        },
       );
 }
 

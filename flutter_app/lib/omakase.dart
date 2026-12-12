@@ -1,14 +1,18 @@
 import 'ai_segments.dart';
 import 'analysis_service.dart';
 import 'clip_session.dart';
+import 'language.dart';
 import 'marks.dart';
 
 /// おまかせモードの設定。ONの間に追加した動画を、この条件で解析して区間を入れる。
 class OmakaseSettings {
   const OmakaseSettings(
-      {this.enabled = false,
-      this.sportId = 'kite',
-      this.intervalMs = 1000});
+      {this.enabled = false, this.sportId = 'kite', this.intervalMs = 1000,
+      this.useTricks = false});
+  final bool useTricks;
+  String get label => useTricks
+      ? tr('$sportId ／ トリック', '$sportId / Tricks')
+      : sportId;
   final bool enabled;
   final String sportId;
   final int intervalMs;
@@ -16,12 +20,15 @@ class OmakaseSettings {
   static const intervals = [1000, 2000];
 
   Map<String, Object?> toJson() =>
-      {'enabled': enabled, 'sportId': sportId, 'intervalMs': intervalMs};
+      {'enabled': enabled, 'sportId': sportId, 'intervalMs': intervalMs,
+       'useTricks': useTricks};
 
   /// 記録が不正な場合はOFF（初期値）に戻す。おまかせ設定だけの問題で作業記録全体は捨てない。
   factory OmakaseSettings.fromJson(Object? raw) {
     if (raw is! Map) return const OmakaseSettings();
-    final enabled = raw['enabled'], sport = raw['sportId'], interval = raw['intervalMs'];
+    final enabled = raw['enabled'],
+        sport = raw['sportId'],
+        interval = raw['intervalMs'];
     if (enabled is! bool ||
         sport is! String ||
         !sportModelIds.contains(sport) ||
@@ -29,7 +36,12 @@ class OmakaseSettings {
         !intervals.contains(interval)) {
       return const OmakaseSettings();
     }
-    return OmakaseSettings(enabled: enabled, sportId: sport, intervalMs: interval);
+    final tricks = raw['useTricks'] ?? false;
+    if (tricks is! bool || (tricks && !marksSupported(sport))) {
+      return const OmakaseSettings();
+    }
+    return OmakaseSettings(enabled: enabled, sportId: sport,
+        intervalMs: interval, useTricks: tricks);
   }
 }
 
@@ -62,15 +74,25 @@ class OmakaseOutcome {
   final bool partial;
   final String? message;
 
-  String describe() => switch (status) {
-        OmakaseStatus.added => '区間$added個を追加'
-            '${overLimit > 0 ? '（$overLimit個は上限のため追加せず）' : ''}'
-            '${partial ? '（途中までの結果）' : ''}',
+  String describe({bool useTricks = false}) => switch (status) {
+        OmakaseStatus.added => tr(
+            '区間$added個を追加'
+                '${overLimit > 0 ? '（$overLimit個は上限のため追加せず）' : ''}'
+                '${partial ? '（途中までの結果）' : ''}',
+            'Clips added: $added'
+                '${overLimit > 0 ? ' (limit reached, $overLimit skipped)' : ''}'
+                '${partial ? ' (partial results)' : ''}'),
         OmakaseStatus.noProposals => partial
-            ? '提案0個（区間は変更なし）（途中までの結果）'
-            : '提案0個（保存・まとめる対象から外しました）',
-        OmakaseStatus.failed => '失敗：${message ?? '原因不明'}',
-        OmakaseStatus.skipped => '中止のため未処理',
+            ? tr('提案0個（区間は変更なし）（途中までの結果）',
+                'No suggestions (partial results, clips unchanged)')
+            : useTricks
+                ? tr('トリック0件（個別保存・結合の対象外）',
+                    'No tricks found (excluded from export)')
+                : tr('提案0個（保存・まとめる対象から外しました）',
+                'No suggestions (excluded from export)'),
+        OmakaseStatus.failed => tr(
+            '失敗：${message ?? '原因不明'}', 'Failed: ${message ?? 'unknown error'}'),
+        OmakaseStatus.skipped => tr('中止のため未処理', 'Skipped after cancellation'),
       };
 }
 
@@ -82,8 +104,21 @@ OmakaseOutcome applyOmakaseResult({
   required SportModel model,
   required String sportId,
   required int intervalMs,
+  bool useTricks = false,
+  double? trickThreshold,
 }) {
   final partial = result.cancelled || result.truncated;
+  final proposals = proposalsFromAnalysis(
+      result: result,
+      sport: model,
+      durationMs: proposalDurationMs(item, result.durationMs),
+      useTricks: useTricks,
+      trickThreshold: trickThreshold);
+  if (proposals == null) {
+    return OmakaseOutcome(item.name, OmakaseStatus.failed,
+        message: tr('トリックの判定結果がありません。AI解析で再試行してください。',
+            'Trick scores are missing. Retry with AI Analysis.'));
+  }
   // まだ開いていない動画は長さが未確定のため、解析で取得した長さを使う。
   if (item.durationMs == null && result.durationMs > 0) {
     item.setDuration(result.durationMs);
@@ -96,16 +131,11 @@ OmakaseOutcome applyOmakaseResult({
       scores: result.scores,
       partial: partial,
       markScores: pickMarkScores(result.scoresByModel));
-  final duration = item.durationMs ?? 0;
-  final proposals = buildProposedSegments(
-      timesMs: result.timesMs,
-      scores: result.scores,
-      model: model,
-      durationMs: duration < result.durationMs ? duration : result.durationMs);
   // 途中までの結果で0個なら、残りに提案があるかもしれないため外さない。
   item.noProposals = proposals.isEmpty && !partial;
   if (proposals.isEmpty) {
-    return OmakaseOutcome(item.name, OmakaseStatus.noProposals, partial: partial);
+    return OmakaseOutcome(item.name, OmakaseStatus.noProposals,
+        partial: partial);
   }
   final applied = applyProposedSegments(item, proposals);
   return OmakaseOutcome(item.name, OmakaseStatus.added,

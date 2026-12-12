@@ -5,13 +5,14 @@ import 'package:flutter/services.dart';
 
 import 'batch_plan.dart';
 import 'export_service.dart';
+import 'language.dart';
 import 'merge_plan.dart';
 
 /// 中止されたときに投げる。呼び出し側は結果を出さずに終える。
 class MergeCancelled implements Exception {
   const MergeCancelled();
   @override
-  String toString() => 'まとめる処理を中止しました';
+  String toString() => tr('まとめる処理を中止しました', 'Merge stopped');
 }
 
 /// つなげない理由が分かっている場合（形式が違う・上限を超える等）。
@@ -94,26 +95,38 @@ class StreamShape {
 
   /// 違いを利用者向けの言葉で並べる。
   List<String> differences(StreamShape other) => [
-        if (video != other.video) '映像の形式（$video と ${other.video}）',
+        if (video != other.video)
+          tr('映像の形式（$video と ${other.video}）',
+              'Video format ($video vs ${other.video})'),
         if (width != other.width || height != other.height)
-          '画面の大きさ（${width}x$height と ${other.width}x${other.height}）',
+          tr('画面の大きさ（${width}x$height と ${other.width}x${other.height}）',
+              'Dimensions (${width}×$height vs ${other.width}×${other.height})'),
         if (rotation != other.rotation)
-          '映像の向き（$rotation° と ${other.rotation}°）',
+          tr('映像の向き（$rotation° と ${other.rotation}°）',
+              'Rotation ($rotation° vs ${other.rotation}°)'),
         if (frameRate != other.frameRate)
-          'フレームレート（$frameRate と ${other.frameRate}）',
-        if (audio != other.audio) '音声の形式（${_audioName(audio)} と ${_audioName(other.audio)}）',
+          tr('フレームレート（$frameRate と ${other.frameRate}）',
+              'Frame rate ($frameRate vs ${other.frameRate})'),
+        if (audio != other.audio)
+          tr('音声の形式（${_audioName(audio)} と ${_audioName(other.audio)}）',
+              'Audio format (${_audioName(audio)} vs ${_audioName(other.audio)})'),
         if (sampleRate != other.sampleRate)
-          '音声のサンプリング（$sampleRate と ${other.sampleRate}）',
-        if (channels != other.channels) '音声のチャンネル数（$channels と ${other.channels}）',
+          tr('音声のサンプリング（$sampleRate と ${other.sampleRate}）',
+              'Sample rate ($sampleRate vs ${other.sampleRate})'),
+        if (channels != other.channels)
+          tr('音声のチャンネル数（$channels と ${other.channels}）',
+              'Channels ($channels vs ${other.channels})'),
       ];
 
-  static String _audioName(String codec) => codec.isEmpty ? '音声なし' : codec;
+  static String _audioName(String codec) =>
+      codec.isEmpty ? tr('音声なし', 'No audio') : codec;
 
   /// ffprobe の JSON から読む。音声がない場合は空欄にする。
   factory StreamShape.fromProbe(String json) {
     final data = jsonDecode(json);
     final streams = (data is Map ? data['streams'] : null);
-    if (streams is! List) throw const FormatException('形式を読み取れませんでした');
+    if (streams is! List)
+      throw FormatException(tr('形式を読み取れませんでした', 'Could not read format'));
     Map<String, Object?>? find(String type) {
       for (final stream in streams) {
         if (stream is Map && stream['codec_type'] == type) {
@@ -124,7 +137,8 @@ class StreamShape {
     }
 
     final video = find('video');
-    if (video == null) throw const FormatException('映像が見つかりませんでした');
+    if (video == null)
+      throw FormatException(tr('映像が見つかりませんでした', 'No video stream found'));
     final audio = find('audio');
     // ffprobe は数値を文字列で返す項目がある（sample_rate / bit_rate）。
     int number(Object? value) => switch (value) {
@@ -242,8 +256,11 @@ class MergeFormats {
     if (frameRateOnly) return null;
     final size = target;
     return size.exceedsH264
-        ? '${size.width}x${size.height} は作り直せる大きさの上限'
-            '（一辺${EncodeTarget.maxSide}px）を超えています'
+        ? tr(
+            '${size.width}x${size.height} は作り直せる大きさの上限'
+                '（一辺${EncodeTarget.maxSide}px）を超えています',
+            '${size.width}×${size.height} exceeds the encoding limit'
+                ' (${EncodeTarget.maxSide} px per side)')
         : null;
   }
 }
@@ -262,8 +279,7 @@ class MergeChapter {
 }
 
 /// 区間ごとの長さと、まとめた動画ごとの区間の並び（つなぐ順の位置）から目次を作る。
-List<MergeChapter> buildChapters(
-    List<int> lengthsMs, List<List<int>> outputs) {
+List<MergeChapter> buildChapters(List<int> lengthsMs, List<List<int>> outputs) {
   final chapters = <MergeChapter>[];
   for (var o = 0; o < outputs.length; o++) {
     var at = 0;
@@ -358,12 +374,16 @@ class MergeService {
     DateTime? now,
     void Function(MergePhase phase, int done, int total)? onProgress,
   }) async {
-    if (!Platform.isWindows) throw UnsupportedError('この環境ではまとめられません');
-    if (entries.length < 2) throw ArgumentError('2区間以上を指定してください');
+    if (!Platform.isWindows)
+      throw UnsupportedError(
+          tr('この環境ではまとめられません', 'Merging is unavailable on this device'));
+    if (entries.length < 2)
+      throw ArgumentError(tr('2区間以上を指定してください', 'Select at least two clips'));
     _cancelled = false;
     final started = DateTime.now();
     final base = Directory(directory);
-    if (!await base.exists()) throw StateError('保存先フォルダが見つかりません');
+    if (!await base.exists())
+      throw StateError(tr('保存先フォルダが見つかりません', 'Destination folder not found'));
     final temp = await Directory.systemTemp.createTemp('kite_merge_');
     // この実行で作った出力。失敗・中止のときは残さない。
     final created = <String>[];
@@ -377,7 +397,8 @@ class MergeService {
         final part =
             '${temp.path}${Platform.pathSeparator}part_${index.toString().padLeft(3, '0')}.mp4';
         if (!await File(entry.item.path).exists()) {
-          throw StateError('元動画が見つかりません：${entry.item.name}');
+          throw StateError(tr('元動画が見つかりません：${entry.item.name}',
+              'Missing source: ${entry.item.name}'));
         }
         final result = await exporter.copyRange(entry.item.path,
             ClipRange(entry.segment.startMs, entry.segment.endMs), part,
@@ -386,9 +407,11 @@ class MergeService {
         if (result.exitCode != 0 ||
             !await File(part).exists() ||
             await File(part).length() == 0) {
-          throw StateError(
+          throw StateError(tr(
               '${entry.item.name} の区間${entry.segmentNumber}を切り出せませんでした。'
-              '形式・空き容量を確認してください。');
+                  '形式・空き容量を確認してください。',
+              'Could not extract ${entry.item.name} clip ${entry.segmentNumber}. '
+                  'Check format and free space.'));
         }
         parts.add(part);
       }
@@ -430,9 +453,13 @@ class MergeService {
         case MergeMode.strict:
           final other = groups[1].indexes.first;
           final diff = shapes.first.differences(shapes[other]);
-          throw MergeUnsupported('形式が違うため無劣化でつなげません：'
-              '${entries.first.item.name} と ${entries[other].item.name} で'
-              '${diff.join('、')}が異なります。');
+          throw MergeUnsupported(tr(
+              '形式が違うため無劣化でつなげません：'
+                  '${entries.first.item.name} と ${entries[other].item.name} で'
+                  '${diff.join('、')}が異なります。',
+              'Lossless merge unavailable: '
+                  '${entries.first.item.name} and ${entries[other].item.name} differ in '
+                  '${diff.join(', ')}.'));
         case MergeMode.grouped:
           // 形式ごとに1本ずつ。中の順番は一覧の順のまま。
           for (var index = 0; index < groups.length; index++) {
@@ -445,8 +472,7 @@ class MergeService {
                 temp,
                 created);
           }
-          onProgress?.call(
-              MergePhase.joining, groups.length, groups.length);
+          onProgress?.call(MergePhase.joining, groups.length, groups.length);
           return done(true, [for (final g in groups) g.indexes]);
         case MergeMode.forced:
           final formats = MergeFormats(shapes);
@@ -459,8 +485,11 @@ class MergeService {
           }
           final blocked = formats.forcedBlocked;
           if (blocked != null) {
-            throw MergeUnsupported('強制的に1本にできません：$blocked。'
-                '「形式ごとに分けて保存」を選んでください。');
+            throw MergeUnsupported(tr(
+                '強制的に1本にできません：$blocked。'
+                    '「形式ごとに分けて保存」を選んでください。',
+                'Cannot merge into one file: $blocked. '
+                    'Choose Save by format.'));
           }
           final target = formats.target;
           final encoder = await _videoEncoder();
@@ -480,9 +509,11 @@ class MergeService {
             if (result.exitCode != 0 ||
                 !await File(output).exists() ||
                 await File(output).length() == 0) {
-              throw StateError(
+              throw StateError(tr(
                   '${entries[index].item.name} の区間${entries[index].segmentNumber}を'
-                  '作り直せませんでした（$encoder）。${_lastLine(result.stderr)}');
+                      '作り直せませんでした（$encoder）。${_lastLine(result.stderr)}',
+                  'Could not encode ${entries[index].item.name} clip ${entries[index].segmentNumber}'
+                      ' ($encoder). ${_lastLine(result.stderr)}'));
             }
             encoded.add(output);
           }
@@ -509,8 +540,8 @@ class MergeService {
   Future<void> _join(List<String> parts, Directory base, String name,
       Directory temp, List<String> created) async {
     _checkCancelled();
-    final listFile = File(
-        '${temp.path}${Platform.pathSeparator}list_${created.length}.txt');
+    final listFile =
+        File('${temp.path}${Platform.pathSeparator}list_${created.length}.txt');
     await listFile.writeAsString([
       // concat のリストでは ' を '\'' に置き換える。
       for (final part in parts)
@@ -525,15 +556,28 @@ class MergeService {
     // 書きかけも片付けられるよう、実行前に覚えておく（-n で既存ファイルは上書きしない）。
     created.add(output);
     final joined = await _run(await exporter.ffmpegPath(), [
-      '-hide_banner', '-loglevel', 'error', '-n',
-      '-f', 'concat', '-safe', '0', '-i', listFile.path,
-      '-c', 'copy', '-movflags', '+faststart', output,
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-n',
+      '-f',
+      'concat',
+      '-safe',
+      '0',
+      '-i',
+      listFile.path,
+      '-c',
+      'copy',
+      '-movflags',
+      '+faststart',
+      output,
     ]);
     _checkCancelled();
     if (joined.exitCode != 0 ||
         !await File(output).exists() ||
         await File(output).length() == 0) {
-      throw StateError('つなぐ処理に失敗しました。空き容量と保存先を確認してください。');
+      throw StateError(tr('つなぐ処理に失敗しました。空き容量と保存先を確認してください。',
+          'Merge failed. Check free space and destination.'));
     }
   }
 
@@ -543,12 +587,20 @@ class MergeService {
           String input, String output, EncodeTarget target, String encoder,
           {required bool withAudio, required bool hasAudio}) =>
       [
-        '-hide_banner', '-loglevel', 'error', '-n',
-        '-i', input,
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-n',
+        '-i',
+        input,
         if (withAudio && !hasAudio) ...[
-          '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo',
+          '-f',
+          'lavfi',
+          '-i',
+          'anullsrc=r=48000:cl=stereo',
         ],
-        '-map', '0:v:0',
+        '-map',
+        '0:v:0',
         if (withAudio) ...['-map', hasAudio ? '0:a:0' : '1:a:0'],
         '-vf',
         'scale=${target.width}:${target.height}'
@@ -556,13 +608,26 @@ class MergeService {
             ':flags=lanczos,'
             'pad=${target.width}:${target.height}:(ow-iw)/2:(oh-ih)/2:black,'
             'setsar=1,format=yuv420p',
-        '-c:v', encoder, '-b:v', '${target.bitRate}', '-pix_fmt', 'yuv420p',
+        '-c:v',
+        encoder,
+        '-b:v',
+        '${target.bitRate}',
+        '-pix_fmt',
+        'yuv420p',
         if (withAudio) ...[
-          '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2',
+          '-c:a',
+          'aac',
+          '-b:a',
+          '192k',
+          '-ar',
+          '48000',
+          '-ac',
+          '2',
         ] else
           '-an',
         if (withAudio && !hasAudio) '-shortest',
-        '-video_track_timescale', '$_timescale',
+        '-video_track_timescale',
+        '$_timescale',
         output,
       ];
 
@@ -577,9 +642,20 @@ class MergeService {
     for (final candidate in const ['h264_qsv', 'h264_mf']) {
       _checkCancelled();
       final result = await _run(ffmpeg, [
-        '-hide_banner', '-loglevel', 'error',
-        '-f', 'lavfi', '-i', 'color=size=320x240:rate=10:duration=0.3',
-        '-pix_fmt', 'yuv420p', '-c:v', candidate, '-f', 'null', '-',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=size=320x240:rate=10:duration=0.3',
+        '-pix_fmt',
+        'yuv420p',
+        '-c:v',
+        candidate,
+        '-f',
+        'null',
+        '-',
       ]);
       if (result.exitCode == 0) return _encoder = candidate;
     }
@@ -604,14 +680,16 @@ class MergeService {
     void Function(MergePhase phase, int done, int total)? onProgress,
   }) async {
     // 環境の判定は呼び出し側で行う（ここはネイティブ側の応答だけを扱う）。
-    if (entries.length < 2) throw ArgumentError('2区間以上を指定してください');
+    if (entries.length < 2)
+      throw ArgumentError(tr('2区間以上を指定してください', 'Select at least two clips'));
     _cancelled = false;
     final started = DateTime.now();
     ExportService.channel.setMethodCallHandler((call) async {
       if (call.method != 'mergeProgress') return null;
       final arguments = call.arguments;
       if (arguments is Map) {
-        onProgress?.call(MergePhase.joining,
+        onProgress?.call(
+            MergePhase.joining,
             (arguments['done'] as num?)?.toInt() ?? 0,
             (arguments['total'] as num?)?.toInt() ?? entries.length);
       }
@@ -636,13 +714,15 @@ class MergeService {
           lossless: true,
           elapsed: DateTime.now().difference(started),
           // Androidは切り出しもネイティブ側なので、区間の長さからの目安。
-          chapters: buildChapters([for (final e in entries) e.lengthMs],
-              [
-                [for (var i = 0; i < entries.length; i++) i]
-              ]));
+          chapters: buildChapters([
+            for (final e in entries) e.lengthMs
+          ], [
+            [for (var i = 0; i < entries.length; i++) i]
+          ]));
     } on PlatformException catch (e) {
       if (e.code == 'merge' || e.code == 'arguments') {
-        throw MergeUnsupported(e.message ?? '1本にまとめられませんでした');
+        throw MergeUnsupported(
+            platformMessage(e.message ?? tr('1本にまとめられませんでした', 'Merge failed')));
       }
       rethrow;
     } finally {
@@ -652,20 +732,31 @@ class MergeService {
 
   Future<StreamShape> _probe(String path) async {
     final result = await _run(await exporter.ffprobePath(), [
-      '-v', 'error', '-show_entries',
+      '-v',
+      'error',
+      '-show_entries',
       'stream=codec_type,codec_name,width,height,r_frame_rate,sample_rate,'
           'channels,bit_rate:stream_side_data=rotation',
-      '-of', 'json', path,
+      '-of',
+      'json',
+      path,
     ]);
-    if (result.exitCode != 0) throw StateError('形式を調べられませんでした：$path');
+    if (result.exitCode != 0)
+      throw StateError(
+          tr('形式を調べられませんでした：$path', 'Could not inspect format: $path'));
     return StreamShape.fromProbe(result.stdout as String);
   }
 
   /// 動画の長さ（ミリ秒）。測れなければ null。
   Future<int?> _durationMs(String path) async {
     final result = await _run(await exporter.ffprobePath(), [
-      '-v', 'error', '-show_entries', 'format=duration',
-      '-of', 'default=noprint_wrappers=1:nokey=1', path,
+      '-v',
+      'error',
+      '-show_entries',
+      'format=duration',
+      '-of',
+      'default=noprint_wrappers=1:nokey=1',
+      path,
     ]);
     if (result.exitCode != 0) return null;
     final seconds = double.tryParse((result.stdout as String).trim());

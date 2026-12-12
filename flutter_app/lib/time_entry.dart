@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'language.dart';
+
 int? parseClipTime(String text) {
   final match =
       RegExp(r'^(\d{1,6}):([0-5]\d)(?:\.(\d{1,3}))?$').firstMatch(text.trim());
@@ -11,10 +13,14 @@ int? parseClipTime(String text) {
 
 String? validateClipTime(int? value,
     {required bool start, required int other, required int duration}) {
-  if (value == null) return '分:秒.ミリ秒で入力してください（例 00:02.500）';
-  if (value < 0 || value > duration) return '動画の長さの範囲内で入力してください';
+  if (value == null)
+    return tr('分:秒.ミリ秒で入力してください（例 00:02.500）',
+        'Enter minutes:seconds.milliseconds (e.g. 00:02.500)');
+  if (value < 0 || value > duration)
+    return tr('動画の長さの範囲内で入力してください', 'Enter a time within the video');
   if (start ? other - value < 100 : value - other < 100) {
-    return '開始から終了まで0.1秒以上の区間を指定してください';
+    return tr('開始から終了まで0.1秒以上の区間を指定してください',
+        'A clip must be at least 0.1 seconds long');
   }
   return null;
 }
@@ -55,7 +61,9 @@ class _TimeEntryDialogState extends State<TimeEntryDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-        title: Text(widget.start ? '開始時刻を変更' : '終了時刻を変更'),
+        title: Text(widget.start
+            ? tr('開始時刻を変更', 'Edit Start Time')
+            : tr('終了時刻を変更', 'Edit End Time')),
         content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(
@@ -65,19 +73,21 @@ class _TimeEntryDialogState extends State<TimeEntryDialog> {
               textInputAction: TextInputAction.done,
               onSubmitted: (_) => apply(),
               decoration: InputDecoration(
-                  labelText: '分:秒.ミリ秒',
+                  labelText: tr('分:秒.ミリ秒', 'min:sec.ms'),
                   hintText: '00:02.500',
                   errorText: error,
                   errorMaxLines: 3)),
           const SizedBox(height: 12),
-          const Text('高速コピーでは、指定時刻と保存境界がずれる場合があります。',
+          Text(
+              tr('高速コピーでは、指定時刻と保存境界がずれる場合があります。',
+                  'Fast copy may shift the actual start and end times.'),
               style: TextStyle(fontSize: 12, color: Colors.blueGrey)),
         ])),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('キャンセル')),
-          FilledButton(onPressed: apply, child: const Text('適用')),
+              child: Text(tr('キャンセル', 'Cancel'))),
+          FilledButton(onPressed: apply, child: Text(tr('適用', 'Apply'))),
         ],
       );
 }

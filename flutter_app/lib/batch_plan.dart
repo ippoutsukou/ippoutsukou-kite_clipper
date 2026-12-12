@@ -1,4 +1,5 @@
 import 'clip_session.dart';
+import 'language.dart';
 
 /// 一括保存の1件。区間番号は1始まり（画面の「区間N」と同じ）。
 class BatchEntry {
@@ -16,8 +17,13 @@ class BatchEntry {
 
 /// 一覧から保存対象を抽出する。ファイル操作は行わない。
 class BatchPlan {
-  BatchPlan._(this.entries, this.skippedSaved, this.unconfirmedVideos,
-      this.noProposalVideos, this.wholeVideos, this.wholeMs,
+  BatchPlan._(
+      this.entries,
+      this.skippedSaved,
+      this.unconfirmedVideos,
+      this.noProposalVideos,
+      this.wholeVideos,
+      this.wholeMs,
       this.uncheckedSegments);
 
   /// 区間の一覧でチェックを外したため、対象から外した区間数。
@@ -62,7 +68,7 @@ class BatchPlan {
         noProposals++;
         continue;
       }
-      if (item.isUntouchedDefault) {
+      if (item.isUntouchedDefault && item.segments.single.included) {
         whole++;
         wholeMs += item.durationMs!;
       }
@@ -89,8 +95,9 @@ class BatchPlan {
 }
 
 /// `001_元動画名_区間2.mp4`。番号は一覧順（未確認の動画も番号を消費する）。
-String batchFileName(int listNumber, String videoName, int segmentNumber) =>
-    '${listNumber.toString().padLeft(3, '0')}_${safeStem(videoName)}_区間$segmentNumber.mp4';
+String batchFileName(int listNumber, String videoName, int segmentNumber) => tr(
+    '${listNumber.toString().padLeft(3, '0')}_${safeStem(videoName)}_区間$segmentNumber.mp4',
+    '${listNumber.toString().padLeft(3, '0')}_${safeStem(videoName)}_clip$segmentNumber.mp4');
 
 /// 拡張子を除き、Windows/Androidでファイル名に使えない文字を `_` にして60文字に収める。
 String safeStem(String name) {

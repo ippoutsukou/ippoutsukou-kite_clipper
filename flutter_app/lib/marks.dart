@@ -2,19 +2,24 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'ai_segments.dart';
+import 'analysis_service.dart';
 import 'clip_session.dart';
+import 'language.dart';
 
-/// 区間に付ける場面の印。AIは区間を消さず、印を付けるだけ（HIGHLIGHT_MODELS_PLAN.md §2.1・§2.4）。
+/// 区間に付ける場面の印。手動解析ではトリックの点数から区間も作れる。
 enum SegmentMark {
   trick('mark_trick', '①', '①トリック', Color(0xffdc2626), Color(0xfffdecec)),
-  person('mark_person', '③', '③人物・笑顔', Color(0xff1266ff), Color(0xffe8f0ff));
+  person('mark_person', '③', '③人物・笑顔', Color(0xff9333ea), Color(0xfff3e8ff));
 
-  const SegmentMark(this.modelId, this.short, this.label, this.color, this.tint);
+  const SegmentMark(
+      this.modelId, this.short, this._label, this.color, this.tint);
 
   /// assets/models/<modelId>.json（owner_eval/mark_models.py で書き出す）。
   final String modelId;
   final String short;
-  final String label;
+  final String _label;
+  String get label =>
+      tr(_label, this == trick ? '① Trick' : '③ Person / smile');
   final Color color;
   final Color tint;
 }
@@ -23,6 +28,69 @@ enum SegmentMark {
 const markSportIds = {'kite', 'kite_static'};
 
 bool marksSupported(String sportId) => markSportIds.contains(sportId);
+
+/// 手動とおまかせ共通。点数の欠落は検出0件と区別する。
+List<ProposedSegment>? proposalsFromAnalysis({
+  required AnalysisResult result,
+  required SportModel sport,
+  required int durationMs,
+  required bool useTricks,
+  required double? trickThreshold,
+}) {
+  if (!useTricks) {
+    return buildProposedSegments(
+        timesMs: result.timesMs,
+        scores: result.scores,
+        model: sport,
+        durationMs: durationMs);
+  }
+  final scores = result.scoresByModel[SegmentMark.trick.modelId];
+  if (!marksSupported(sport.id) || trickThreshold == null ||
+      scores == null || scores.length != result.frames) {
+    return null;
+  }
+  return buildTrickSegments(
+      timesMs: result.timesMs,
+      scores: scores,
+      threshold: trickThreshold,
+      durationMs: durationMs);
+}
+
+/// 赤い①と同じ基準で検出し、前後1秒が重なるか接する候補をまとめる。
+List<ProposedSegment> buildTrickSegments({
+  required List<int> timesMs,
+  required List<double> scores,
+  required double threshold,
+  required int durationMs,
+}) {
+  if (timesMs.length != scores.length) {
+    throw ArgumentError(tr('トリックの点数が不足しています', 'Missing trick scores'));
+  }
+  if (durationMs < ClipItem.minLengthMs) return [];
+  final segments = <ProposedSegment>[];
+  var start = 0, end = 0, hits = 0;
+  var sum = 0.0;
+  void finish() {
+    if (hits > 0 && end - start >= ClipItem.minLengthMs) {
+      segments.add(ProposedSegment(start, end, sum / hits));
+    }
+    hits = 0;
+    sum = 0;
+  }
+
+  for (var i = 0; i < timesMs.length; i++) {
+    final time = timesMs[i];
+    if (time < 0 || time > durationMs || !(scores[i] >= threshold)) continue;
+    final left = (time - 1000).clamp(0, durationMs);
+    if (hits > 0 && left > end) finish();
+    if (hits == 0) start = left;
+    end = (time + 1000).clamp(0, durationMs);
+    sum += scores[i];
+    hits++;
+  }
+  finish();
+  return segments;
+}
 
 /// 印のモデル。しきい値は JSON の mark_threshold（なければ enter）。
 class MarkModel {
@@ -112,7 +180,7 @@ class NoMarkBadge extends StatelessWidget {
             color: const Color(0xfff1f3f5),
             borderRadius: BorderRadius.circular(4),
             border: Border.all(color: const Color(0xffcfd6de))),
-        child: const Text('印なし',
+        child: Text(tr('印なし', 'Unmarked'),
             style: TextStyle(fontSize: 11, color: Color(0xff64707c))),
       );
 }

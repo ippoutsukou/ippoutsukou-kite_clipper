@@ -57,6 +57,15 @@ void main() {
     expect(plan.totalMs, 20000 + 3000 + 5000);
   });
 
+  test('全編のチェックを外した動画は確認画面の本数と合計に含めない', () {
+    final items = sample();
+    items.last.segments.single.included = false;
+    final plan = BatchPlan.from(items);
+    expect(plan.wholeVideos, 0);
+    expect(plan.wholeMs, 0);
+    expect(plan.uncheckedSegments, 1);
+  });
+
   test('対象が0件の計画は空', () {
     final session = ClipSession()..add(['a.mp4', 'b.mp4']);
     final plan = BatchPlan.from(session.items);

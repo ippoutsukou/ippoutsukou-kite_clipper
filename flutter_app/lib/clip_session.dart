@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'language.dart';
+
 class ClipSegment {
   ClipSegment(this.startMs, this.endMs);
   int startMs;
@@ -50,7 +52,9 @@ class AnalysisRecord {
         'durationMs': durationMs,
         'partial': partial,
         'timesMs': timesMs,
-        'scores': [for (final score in scores) double.parse(score.toStringAsFixed(3))],
+        'scores': [
+          for (final score in scores) double.parse(score.toStringAsFixed(3))
+        ],
         if (markScores.isNotEmpty)
           'markScores': {
             for (final entry in markScores.entries)
@@ -63,7 +67,8 @@ class AnalysisRecord {
 
   /// 記録が壊れている場合は FormatException（解析結果だけ捨てて動画は残す）。
   factory AnalysisRecord.fromJson(Object? raw) {
-    if (raw is! Map) throw const FormatException('解析結果の記録が不正です');
+    if (raw is! Map)
+      throw FormatException(tr('解析結果の記録が不正です', 'Invalid analysis record'));
     final sportId = raw['sportId'];
     final intervalMs = raw['intervalMs'];
     final durationMs = raw['durationMs'];
@@ -78,7 +83,7 @@ class AnalysisRecord {
         times is! List ||
         scores is! List ||
         times.length != scores.length) {
-      throw const FormatException('解析結果の記録が不正です');
+      throw FormatException(tr('解析結果の記録が不正です', 'Invalid analysis record'));
     }
     return AnalysisRecord(
       sportId: sportId,
@@ -87,11 +92,15 @@ class AnalysisRecord {
       partial: raw['partial'] == true,
       timesMs: [
         for (final value in times)
-          value is int ? value : throw const FormatException('時刻が不正です')
+          value is int
+              ? value
+              : throw FormatException(tr('時刻が不正です', 'Invalid timestamp'))
       ],
       scores: [
         for (final value in scores)
-          value is num ? value.toDouble() : throw const FormatException('点数が不正です')
+          value is num
+              ? value.toDouble()
+              : throw FormatException(tr('点数が不正です', 'Invalid score'))
       ],
       markScores: _markScores(raw['markScores'], times.length),
     );
@@ -154,11 +163,14 @@ class ClipItem {
   }
 
   ClipSegment _require() =>
-      current ?? (throw StateError('動画の長さが未確認のため区間がありません'));
+      current ??
+      (throw StateError(tr('動画の長さが未確認のため区間がありません',
+          'Cannot create a clip until the duration is known')));
 
   /// 長さ外の区間は捨てずに切り詰める。0.1秒未満になる区間だけ全体へ戻す。
   void setDuration(int duration) {
-    if (duration <= 0) throw ArgumentError('動画の長さが不正です');
+    if (duration <= 0)
+      throw ArgumentError(tr('動画の長さが不正です', 'Invalid video duration'));
     durationMs = duration;
     if (_segments.isEmpty) {
       _segments.add(ClipSegment(0, duration));
@@ -188,23 +200,23 @@ class ClipItem {
       required List<ClipSegment> segments,
       required int activeSegment}) {
     if (durationMs == null) {
-      if (segments.isNotEmpty) throw ArgumentError('長さ未確認の動画に区間があります');
+      if (segments.isNotEmpty)
+        throw ArgumentError(
+            tr('長さ未確認の動画に区間があります', 'Clips found without a video duration'));
       return;
     }
-    if (durationMs <= 0 ||
-        segments.isEmpty ||
-        segments.length > maxSegments) {
-      throw ArgumentError('長さ・区間数が不正です');
+    if (durationMs <= 0 || segments.isEmpty || segments.length > maxSegments) {
+      throw ArgumentError(tr('長さ・区間数が不正です', 'Invalid duration or clip count'));
     }
     for (final segment in segments) {
       if (segment.startMs < 0 ||
           segment.endMs > durationMs ||
           segment.endMs - segment.startMs < minLengthMs) {
-        throw ArgumentError('区間が不正です');
+        throw ArgumentError(tr('区間が不正です', 'Invalid clip'));
       }
     }
     if (activeSegment < 0 || activeSegment >= segments.length) {
-      throw ArgumentError('選択中の区間が不正です');
+      throw ArgumentError(tr('選択中の区間が不正です', 'Invalid selected clip'));
     }
     this.durationMs = durationMs;
     _segments
@@ -218,7 +230,7 @@ class ClipItem {
         start < 0 ||
         end > durationMs! ||
         end - start < minLengthMs) {
-      throw ArgumentError('範囲が不正です');
+      throw ArgumentError(tr('範囲が不正です', 'Invalid range'));
     }
     final segment = _require();
     segment.startMs = start;
@@ -229,9 +241,11 @@ class ClipItem {
   /// 再生位置から5秒の区間を追加して選択する。終端付近は終わりの5秒前から。
   int addSegment(int positionMs) {
     final duration = durationMs;
-    if (duration == null) throw StateError('動画の長さが未確認です');
+    if (duration == null)
+      throw StateError(tr('動画の長さが未確認です', 'Video duration unknown'));
     if (_segments.length >= maxSegments) {
-      throw StateError('区間は1動画につき最大$maxSegments個です');
+      throw StateError(tr(
+          '区間は1動画につき最大$maxSegments個です', 'Up to $maxSegments clips per video'));
     }
     var start = positionMs.clamp(0, duration);
     if (duration <= newSegmentMs) {
@@ -239,8 +253,7 @@ class ClipItem {
     } else if (duration - start < minLengthMs) {
       start = duration - newSegmentMs;
     }
-    _segments.add(
-        ClipSegment(start, math.min(duration, start + newSegmentMs)));
+    _segments.add(ClipSegment(start, math.min(duration, start + newSegmentMs)));
     return _active = _segments.length - 1;
   }
 
@@ -255,12 +268,14 @@ class ClipItem {
   /// 範囲を指定して区間を追加し、その区間を選ぶ（AIの提案を入れるために使う）。
   int addSegmentRange(int start, int end) {
     final duration = durationMs;
-    if (duration == null) throw StateError('動画の長さが未確認です');
+    if (duration == null)
+      throw StateError(tr('動画の長さが未確認です', 'Video duration unknown'));
     if (_segments.length >= maxSegments) {
-      throw StateError('区間は1動画につき最大$maxSegments個です');
+      throw StateError(tr(
+          '区間は1動画につき最大$maxSegments個です', 'Up to $maxSegments clips per video'));
     }
     if (start < 0 || end > duration || end - start < minLengthMs) {
-      throw ArgumentError('区間が不正です');
+      throw ArgumentError(tr('区間が不正です', 'Invalid clip'));
     }
     _segments.add(ClipSegment(start, end));
     return _active = _segments.length - 1;
@@ -269,16 +284,17 @@ class ClipItem {
   /// 最後の1区間は消さない。選択中を消した場合は次、末尾なら前を選ぶ。
   void removeSegment(int index) {
     if (index < 0 || index >= _segments.length) {
-      throw ArgumentError('区間がありません');
+      throw ArgumentError(tr('区間がありません', 'No clips'));
     }
-    if (_segments.length <= 1) throw StateError('最後の区間は削除できません');
+    if (_segments.length <= 1)
+      throw StateError(tr('最後の区間は削除できません', 'The last clip cannot be removed'));
     _segments.removeAt(index);
     if (index < _active || _active >= _segments.length) _active--;
   }
 
   void selectSegment(int index) {
     if (index < 0 || index >= _segments.length) {
-      throw ArgumentError('区間がありません');
+      throw ArgumentError(tr('区間がありません', 'No clips'));
     }
     _active = index;
   }
@@ -306,16 +322,19 @@ class ClipSession {
   }
 
   int select(ClipItem item) {
-    if (!_items.contains(item)) throw ArgumentError('一覧にない動画です');
+    if (!_items.contains(item))
+      throw ArgumentError(tr('一覧にない動画です', 'Video is missing from the list'));
     active = item;
     return ++generation;
   }
 
   /// 一覧順のみ変更。選択・編集範囲・非同期世代はそのまま。
   void move(ClipItem item, int delta) {
-    if (delta != -1 && delta != 1) throw ArgumentError('移動は1項目ずつです');
+    if (delta != -1 && delta != 1)
+      throw ArgumentError(tr('移動は1項目ずつです', 'Move one item at a time'));
     final index = _items.indexOf(item);
-    if (index < 0) throw ArgumentError('一覧にない動画です');
+    if (index < 0)
+      throw ArgumentError(tr('一覧にない動画です', 'Video is missing from the list'));
     final next = index + delta;
     if (next < 0 || next >= _items.length) return;
     _items.removeAt(index);

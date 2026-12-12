@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+
 import 'clip_session.dart';
+import 'language.dart';
 import 'marks.dart';
 
 /// 区間の選択・追加・削除の依頼を通知するだけ。確認ダイアログと状態変更は呼び出し側。
@@ -32,7 +34,7 @@ class SegmentChips extends StatelessWidget {
           for (var i = 0; i < segments.length; i++) ...[
             ChoiceChip(
                 label: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Text('区間${i + 1}',
+                  Text(tr('区間${i + 1}', 'Clip ${i + 1}'),
                       style: segments[i].included
                           ? null
                           : const TextStyle(
@@ -47,7 +49,8 @@ class SegmentChips extends StatelessWidget {
                 ]),
                 tooltip: segments[i].included
                     ? null
-                    : '区間の一覧でチェックを外した区間（保存・まとめるに入らない）',
+                    : tr('区間の一覧でチェックを外した区間（保存・まとめるに入らない）',
+                        'Unchecked in Clip List (excluded from export)'),
                 avatar: segments[i].output == null
                     ? null
                     : const Icon(Icons.check_circle,
@@ -57,7 +60,7 @@ class SegmentChips extends StatelessWidget {
                 onSelected: enabled ? (_) => onSelect(i) : null),
             if (i == selected)
               PopupMenuButton<String>(
-                  tooltip: '区間${i + 1} の操作',
+                  tooltip: tr('区間${i + 1} の操作', 'Clip ${i + 1} actions'),
                   enabled: enabled,
                   icon: const Icon(Icons.more_vert, size: 18),
                   onSelected: (_) => onRemove(i),
@@ -65,18 +68,20 @@ class SegmentChips extends StatelessWidget {
                         PopupMenuItem(
                             value: 'remove',
                             enabled: segments.length > 1,
-                            child: const Text('この区間を削除')),
+                            child: Text(tr('この区間を削除', 'Remove Clip'))),
                       ]),
             const SizedBox(width: 6),
           ],
           ActionChip(
               avatar: const Icon(Icons.add, size: 16),
-              label: const Text('区間を追加'),
+              label: Text(tr('区間を追加', 'Add Clip')),
               onPressed: enabled && !full ? onAdd : null),
           if (full)
-            const Padding(
+            Padding(
                 padding: EdgeInsets.only(left: 8),
-                child: Text('1動画につき最大${ClipItem.maxSegments}区間です',
+                child: Text(
+                    tr('1動画につき最大${ClipItem.maxSegments}区間です',
+                        'Up to ${ClipItem.maxSegments} clips per video'),
                     style: TextStyle(fontSize: 12, color: Colors.blueGrey))),
         ]));
   }
